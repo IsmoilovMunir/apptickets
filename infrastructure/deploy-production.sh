@@ -15,10 +15,18 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
+# Образы, переданные CI, важнее значений из .env
+CI_BACKEND="${BACKEND_IMAGE:-}"
+CI_FRONTEND="${FRONTEND_IMAGE:-}"
+
 # Загрузка .env
 set -a
 source .env
 set +a
+
+if [ -n "$CI_BACKEND" ]; then BACKEND_IMAGE="$CI_BACKEND"; fi
+if [ -n "$CI_FRONTEND" ]; then FRONTEND_IMAGE="$CI_FRONTEND"; fi
+export BACKEND_IMAGE FRONTEND_IMAGE
 
 # Проверка обязательных переменных
 if [ -z "$DB_PASSWORD" ] || [ "$DB_PASSWORD" = "your_secure_password_here" ] || [ "${#DB_PASSWORD}" -lt 16 ]; then
@@ -34,26 +42,21 @@ if [ -z "$ADMIN_DEFAULT_PASSWORD" ] || [ "$ADMIN_DEFAULT_PASSWORD" = "change_me_
     exit 1
 fi
 
-# Создаём папку ssl если её нет (для nginx)
-mkdir -p ssl
+mkdir -p ssl data/uploads
 
-echo "🔨 Сборка и запуск (production)..."
-NGINX_CONF=nginx.conf.prod SPRING_PROFILES_ACTIVE=prod docker compose up -d --build
-
-echo "⏳ Ожидание запуска (15 сек)..."
-sleep 15
+echo "📦 Загрузка образов и запуск..."
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
 
 echo ""
 echo "✅ Деплой завершён!"
 echo ""
 echo "📊 Проверка:"
-docker compose ps
+docker compose -f docker-compose.prod.yml ps
 echo ""
 echo "🌐 Сайт: http://apptickit.ru (или ваш домен)"
-echo "📝 Логи: docker compose logs -f"
+echo "📝 Логи: docker compose -f docker-compose.prod.yml logs -f"
 echo ""
-echo "🔒 Для HTTPS: получите сертификат Let's Encrypt и переключите на nginx.conf"
-echo "   certbot certonly --standalone -d apptickit.ru"
-echo "   cp cert.pem key.pem infrastructure/ssl/"
-echo "   NGINX_CONF=nginx.conf docker compose up -d"
+echo "🔒 Для HTTPS: получите сертификат Let's Encrypt, положите его в infrastructure/ssl/"
+echo "   и в .env укажите NGINX_CONF=nginx.conf"
 echo ""

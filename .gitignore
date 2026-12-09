@@ -39,6 +39,7 @@ infrastructure/backup.sql
 
 # Загруженные пользователем файлы (постеры, схемы)
 uploads/
+infrastructure/data/
 
 # Setup scripts (optional - можно оставить или убрать)
 # backend/setup-local-env.sh

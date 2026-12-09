@@ -1,0 +1,78 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/backend.Dockerfile
+          push: true
+          tags: |
+            ghcr.io/ismoilovmunir/apptickets-backend:latest
+            ghcr.io/ismoilovmunir/apptickets-backend:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/frontend.Dockerfile
+          push: true
+          tags: |
+            ghcr.io/ismoilovmunir/apptickets-frontend:latest
+            ghcr.io/ismoilovmunir/apptickets-frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    needs: build
+    if: ${{ vars.DEPLOY_HOST != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update infrastructure on the server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          USER: ${{ vars.DEPLOY_USER }}
+          DIR: ${{ vars.DEPLOY_PATH }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "${USER}" ]; then USER=root; fi
+          if [ -z "${DIR}" ]; then
+            echo "Set repository variable DEPLOY_PATH to the sparse clone, for example /opt/apptickets"
+            exit 1
+          fi
+          if [ -z "${SSH_KEY}" ]; then
+            echo "Set secret DEPLOY_SSH_KEY"
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${USER}@${HOST}" \
+            "cd '${DIR}' && BACKEND_IMAGE=ghcr.io/ismoilovmunir/apptickets-backend:${SHA} FRONTEND_IMAGE=ghcr.io/ismoilovmunir/apptickets-frontend:${SHA} ./infrastructure/server-update.sh"

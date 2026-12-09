@@ -28,12 +28,18 @@ sudo usermod -aG docker $USER
 
 ---
 
-## Шаг 3: Клонирование репозитория
+## Шаг 3: На сервере только infrastructure
 
 ```bash
-git clone <ваш-репозиторий-url> apptickit
-cd apptickit/infrastructure
+sudo mkdir -p /opt/apptickets
+sudo chown $USER /opt/apptickets
+git clone --filter=blob:none --sparse git@github.com:IsmoilovMunir/apptickets.git /opt/apptickets
+cd /opt/apptickets
+git sparse-checkout set infrastructure
+cd infrastructure
 ```
+
+В рабочей копии остаётся только `infrastructure`. Исходники backend и frontend на сервер не попадают: их собирает GitHub Actions.
 
 ---
 
@@ -64,14 +70,43 @@ openssl rand -base64 64
 
 ---
 
-## Шаг 5: Деплой
+## Шаг 5: Первый запуск
+
+На сервере один раз войдите в реестр образов (токен GitHub с правом `read:packages`):
 
 ```bash
-chmod +x deploy-production.sh
+docker login ghcr.io
+```
+
+Дальше:
+
+```bash
+cd /opt/apptickets/infrastructure
+chmod +x deploy-production.sh server-update.sh
 ./deploy-production.sh
 ```
 
-Скрипт проверит `.env`, соберёт контейнеры и запустит их с `nginx.conf.prod` (сайт по HTTP). База при этом не удаляется.
+Скрипт скачивает готовые образы и запускает `docker-compose.prod.yml`. Базу он не удаляет. Афиши лежат в `infrastructure/data/uploads`, этот каталог не попадает в git.
+
+Повторное обновление с сервера:
+
+```bash
+cd /opt/apptickets/infrastructure
+./server-update.sh
+```
+
+Он снова подтягивает только `infrastructure` и образы.
+
+Автоматически это делает GitHub Actions после пуша в `master`. Чтобы он сам заходил на сервер, в репозитории задайте:
+
+| Имя | Где | Значение |
+| --- | --- | --- |
+| `DEPLOY_HOST` | Variables | IP или домен сервера |
+| `DEPLOY_USER` | Variables | пользователь SSH |
+| `DEPLOY_PATH` | Variables | `/opt/apptickets` |
+| `DEPLOY_SSH_KEY` | Secrets | приватный ключ SSH |
+
+Пока `DEPLOY_HOST` пустой, Actions только собирает и публикует образы.
 
 ---
 
@@ -147,11 +182,11 @@ https://api.telegram.org/bot<BOT_TOKEN>/setWebhook?url=https://apptickit.ru/api/
 
 ## Обновление проекта
 
+Пуш в `master` запускает сборку образов. Если настроен SSH, сервер сам выполняет `infrastructure/server-update.sh`. Вручную на сервере:
+
 ```bash
-cd apptickit
-git pull origin main
-cd infrastructure
-./deploy-production.sh
+cd /opt/apptickets/infrastructure
+./server-update.sh
 ```
 
 ---
