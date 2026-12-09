@@ -8,14 +8,17 @@ server {
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    
+
+    resolver 127.0.0.11 valid=30s ipv6=off;
+
     # Увеличиваем таймауты для WebSocket
     proxy_connect_timeout 7d;
     proxy_send_timeout 7d;
     proxy_read_timeout 7d;
 
     location /api/ {
-        proxy_pass http://backend:8080/api/;
+        set $backend_host backend;
+        proxy_pass http://$backend_host:8080$request_uri;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -32,7 +35,8 @@ server {
     }
 
     location /ws-seat-status {
-        proxy_pass http://backend:8080/ws-seat-status;
+        set $backend_host backend;
+        proxy_pass http://$backend_host:8080$request_uri;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "Upgrade";
