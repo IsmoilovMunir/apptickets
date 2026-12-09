@@ -85,14 +85,15 @@ public class EmailService {
                 ? DATE_TIME_FORMATTER.format(reservation.getConcert().getConcertDate())
                 : "Уточняется";
         boolean simpleMode = reservation.getConcert() != null && reservation.getConcert().isSimpleMode();
+        boolean tableSeating = reservation.getConcert() != null && reservation.getConcert().isTableSeating();
         StringBuilder seats = new StringBuilder();
         if (confirmedTickets != null && !confirmedTickets.isEmpty()) {
-            confirmedTickets.forEach(ticket -> appendSeatLine(seats, ticket.getSeat(), simpleMode));
+            confirmedTickets.forEach(ticket -> appendSeatLine(seats, ticket.getSeat(), simpleMode, tableSeating));
         } else {
-            reservation.getSeats().forEach(seat -> appendSeatLine(seats, seat, simpleMode));
+            reservation.getSeats().forEach(seat -> appendSeatLine(seats, seat, simpleMode, tableSeating));
         }
 
-        String placesLabel = simpleMode ? "Забронированные билеты:" : "Забронированные места:";
+        String placesLabel = simpleMode && !tableSeating ? "Забронированные билеты:" : "Забронированные места:";
         return """
                 Здравствуйте, %s!
 
@@ -116,13 +117,18 @@ public class EmailService {
                 seats.toString().isBlank() ? "—" + System.lineSeparator() : seats);
     }
 
-    private void appendSeatLine(StringBuilder builder, Seat seat, boolean simpleMode) {
+    private void appendSeatLine(StringBuilder builder, Seat seat, boolean simpleMode, boolean tableSeating) {
         if (seat == null) {
             return;
         }
-        if (simpleMode && seat.getCategory() != null) {
+        boolean numberedSeat = seat.getTableNumber() > 0 || !simpleMode;
+        if (!numberedSeat && seat.getCategory() != null) {
             builder.append("- ")
                     .append(seat.getCategory().getName())
+                    .append(System.lineSeparator());
+        } else if (tableSeating) {
+            builder.append("- Стол ")
+                    .append(seat.getTableNumber())
                     .append(System.lineSeparator());
         } else {
             builder.append("- Стол ")
@@ -167,13 +173,14 @@ public class EmailService {
                 ? DATE_TIME_FORMATTER.format(reservation.getConcert().getConcertDate())
                 : "Уточняется";
         boolean simpleMode = reservation.getConcert() != null && reservation.getConcert().isSimpleMode();
+        boolean tableSeating = reservation.getConcert() != null && reservation.getConcert().isTableSeating();
         StringBuilder seats = new StringBuilder();
         if (refundedTickets != null && !refundedTickets.isEmpty()) {
-            refundedTickets.forEach(ticket -> appendSeatLine(seats, ticket.getSeat(), simpleMode));
+            refundedTickets.forEach(ticket -> appendSeatLine(seats, ticket.getSeat(), simpleMode, tableSeating));
         }
 
         String reasonText = StringUtils.hasText(reason) ? reason : "Возврат по запросу";
-        String refundLabel = simpleMode ? "Возвращённые билеты:" : "Возвращённые места:";
+        String refundLabel = simpleMode && !tableSeating ? "Возвращённые билеты:" : "Возвращённые места:";
 
         return """
                 Здравствуйте, %s!

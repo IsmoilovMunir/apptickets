@@ -2,7 +2,10 @@ package com.surnekev.ticketing.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -74,6 +77,24 @@ public class Concert {
     @Builder.Default
     private boolean simpleMode = false;
 
+    /**
+     * Simple-mode restaurant layout: seats are real tables and chairs
+     * (table 1 seat 1 … table N seat M), not an anonymous ticket count.
+     */
+    @Column(name = "table_seating", nullable = false)
+    @Builder.Default
+    private boolean tableSeating = false;
+
+    public boolean showsNumberedSeat(Seat seat) {
+        if (seat == null) {
+            return false;
+        }
+        if (seat.getTableNumber() > 0) {
+            return true;
+        }
+        return !simpleMode;
+    }
+
     @Column(name = "created_at")
     private Instant createdAt;
 
@@ -83,5 +104,9 @@ public class Concert {
      */
     @Column(name = "telegram_manager_chat_ids", length = 500)
     private String telegramManagerChatIds;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "organizer_id")
+    private Organizer organizer;
 }
 

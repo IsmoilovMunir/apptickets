@@ -21,20 +21,21 @@ source .env
 set +a
 
 # Проверка обязательных переменных
-if [ -z "$DB_PASSWORD" ] || [ "$DB_PASSWORD" = "your_secure_password_here" ]; then
-    echo "❌ Установите DB_PASSWORD в .env"
+if [ -z "$DB_PASSWORD" ] || [ "$DB_PASSWORD" = "your_secure_password_here" ] || [ "${#DB_PASSWORD}" -lt 16 ]; then
+    echo "❌ DB_PASSWORD должен быть своим и не короче 16 символов"
     exit 1
 fi
-if [ -z "$JWT_SECRET" ] || [ "$JWT_SECRET" = "your_jwt_secret_key_here_min_32_chars" ]; then
-    echo "❌ Установите JWT_SECRET в .env (openssl rand -base64 64)"
+if [ -z "$JWT_SECRET" ] || [ "$JWT_SECRET" = "your_jwt_secret_key_here_min_32_chars" ] || [ "${#JWT_SECRET}" -lt 32 ]; then
+    echo "❌ JWT_SECRET должен быть случайным и не короче 32 символов (openssl rand -base64 64)"
+    exit 1
+fi
+if [ -z "$ADMIN_DEFAULT_PASSWORD" ] || [ "$ADMIN_DEFAULT_PASSWORD" = "change_me_12345" ] || [ "$ADMIN_DEFAULT_PASSWORD" = "12345" ] || [ "${#ADMIN_DEFAULT_PASSWORD}" -lt 12 ]; then
+    echo "❌ ADMIN_DEFAULT_PASSWORD должен быть своим и не короче 12 символов"
     exit 1
 fi
 
 # Создаём папку ssl если её нет (для nginx)
 mkdir -p ssl
-
-echo "📦 Остановка контейнеров..."
-docker compose down
 
 echo "🔨 Сборка и запуск (production)..."
 NGINX_CONF=nginx.conf.prod SPRING_PROFILES_ACTIVE=prod docker compose up -d --build

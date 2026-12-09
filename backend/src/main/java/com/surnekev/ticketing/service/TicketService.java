@@ -33,6 +33,7 @@ public class TicketService {
     private final TelegramService telegramService;
     private final TicketPdfService ticketPdfService;
     private final EmailService emailService;
+    private final ConcertAccess concertAccess;
 
     public void createDraftTickets(Reservation reservation) {
         if (ticketRepository.countByReservationId(reservation.getId()) > 0) {
@@ -113,7 +114,7 @@ public class TicketService {
 
     @Transactional(readOnly = true)
     public List<TicketDto> findTicketDtos(Optional<TicketStatus> status) {
-        return findTickets(status).stream().map(this::toDto).toList();
+        return visible(findTickets(status)).stream().map(this::toDto).toList();
     }
 
     @Transactional(readOnly = true)
@@ -134,9 +135,19 @@ public class TicketService {
         } else {
             tickets = List.of();
         }
-        return tickets.stream()
+        return visible(tickets).stream()
                 .sorted(Comparator.comparing(Ticket::getIssuedAt).reversed())
                 .map(this::toDto)
+                .toList();
+    }
+
+    private List<Ticket> visible(List<Ticket> tickets) {
+        Long organizerId = concertAccess.scopedOrganizerId();
+        if (organizerId == null) {
+            return tickets;
+        }
+        return tickets.stream()
+                .filter(ticket -> concertAccess.ticketBelongsToOrganizer(ticket, organizerId))
                 .toList();
     }
 

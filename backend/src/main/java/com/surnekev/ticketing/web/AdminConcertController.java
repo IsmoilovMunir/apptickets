@@ -19,7 +19,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/concerts")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','ORGANIZER')")
 public class AdminConcertController {
 
     private final ConcertService concertService;
@@ -27,11 +27,12 @@ public class AdminConcertController {
 
     @GetMapping
     public ResponseEntity<List<ConcertDto>> getAllConcerts() {
-        return ResponseEntity.ok(concertService.getAllConcerts());
+        return ResponseEntity.ok(concertService.getManagedConcerts());
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<ConcertDto> getConcert(@PathVariable Long id) {
+        concertService.assertManaged(id);
         return ResponseEntity.ok(concertService.getConcert(id));
     }
 

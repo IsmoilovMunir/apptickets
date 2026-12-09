@@ -1,0 +1,178 @@
+package com.surnekev.ticketing.service;
+
+import com.surnekev.ticketing.domain.AdminRole;
+import com.surnekev.ticketing.domain.AdminUser;
+import com.surnekev.ticketing.domain.Organizer;
+import com.surnekev.ticketing.dto.CreateOrganizerRequest;
+import com.surnekev.ticketing.dto.OrganizerEventDto;
+import com.surnekev.ticketing.dto.OrganizerSummaryDto;
+import com.surnekev.ticketing.repository.AdminUserRepository;
+import com.surnekev.ticketing.repository.ConcertRepository;
+import com.surnekev.ticketing.repository.OrganizerRepository;
+import com.surnekev.ticketing.repository.TicketRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+@RequiredArgsConstructor
+public class OrganizerService {
+
+    private final OrganizerRepository organizerRepository;
+    private final AdminUserRepository adminUserRepository;
+    private final ConcertRepository concertRepository;
+    private final TicketRepository ticketRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    @Transactional
+    public OrganizerSummaryDto register(CreateOrganizerRequest request) {
+        if (adminUserRepository.findByUsernameIgnoreCase(request.username().trim()).isPresent()) {
+            throw new IllegalArgumentException("Пользователь с таким логином уже существует");
+        }
+        String email = blankToNull(request.email());
+        if (email != null && !email.contains("@")) {
+            throw new IllegalArgumentException("Некорректный email");
+        }
+
+        Organizer organizer = organizerRepository.save(Organizer.builder()
+                .name(request.name().trim())
+                .contactName(blankToNull(request.contactName()))
+                .phone(blankToNull(request.phone()))
+                .email(email)
+                .enabled(true)
+                .createdAt(Instant.now())
+                .build());
+
+        adminUserRepository.save(AdminUser.builder()
+                .username(request.username().trim())
+                .passwordHash(passwordEncoder.encode(request.password()))
+                .roles(Set.of(AdminRole.ORGANIZER))
+                .enabled(true)
+                .createdAt(Instant.now())
+                .organizer(organizer)
+                .build());
+
+        return toSummary(organizer, request.username().trim(), List.of(), Map.of());
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrganizerSummaryDto> list() {
+        Map<Long, long[]> sales = salesByOrganizer();
+        Map<Long, String> usernames = usernamesByOrganizer();
+        return organizerRepository.findAll().stream()
+                .sorted(Comparator.comparing(Organizer::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(organizer -> {
+                    long[] row = sales.getOrDefault(organizer.getId(), new long[]{0, 0});
+                    long events = concertRepository.findByOrganizerIdOrderByConcertDateDesc(organizer.getId()).size();
+                    return toSummary(organizer, usernames.get(organizer.getId()), List.of(),
+                            Map.of(organizer.getId(), new long[]{events, row[0], row[1]}));
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public OrganizerSummaryDto get(Long id) {
+        Organizer organizer = organizerRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Организатор не найден"));
+        Map<Long, long[]> byConcert = new HashMap<>();
+        for (Object[] row : ticketRepository.salesByConcertForOrganizer(id)) {
+            byConcert.put(((Number) row[0]).longValue(), new long[]{
+                    ((Number) row[1]).longValue(),
+                    ((Number) row[2]).longValue()
+            });
+        }
+        List<OrganizerEventDto> events = concertRepository.findByOrganizerIdOrderByConcertDateDesc(id).stream()
+                .map(concert -> {
+                    long[] row = byConcert.getOrDefault(concert.getId(), new long[]{0, 0});
+                    return new OrganizerEventDto(
+                            concert.getId(),
+                            concert.getTitle(),
+                            concert.getSlug(),
+                            concert.getConcertDate(),
+                            concert.getVenue(),
+                            row[0],
+                            row[1]
+                    );
+                })
+                .toList();
+        long tickets = events.stream().mapToLong(OrganizerEventDto::ticketsSold).sum();
+        long revenue = events.stream().mapToLong(OrganizerEventDto::revenueCents).sum();
+        String username = usernamesByOrganizer().get(id);
+        return new OrganizerSummaryDto(
+                organizer.getId(),
+                organizer.getName(),
+                username,
+                organizer.getContactName(),
+                organizer.getPhone(),
+                organizer.getEmail(),
+                organizer.isEnabled(),
+                organizer.getCreatedAt(),
+                events.size(),
+                tickets,
+                revenue,
+                events
+        );
+    }
+
+    private Map<Long, long[]> salesByOrganizer() {
+        Map<Long, long[]> sales = new HashMap<>();
+        for (Object[] row : ticketRepository.salesByOrganizer()) {
+            sales.put(((Number) row[0]).longValue(), new long[]{
+                    ((Number) row[1]).longValue(),
+                    ((Number) row[2]).longValue()
+            });
+        }
+        return sales;
+    }
+
+    private Map<Long, String> usernamesByOrganizer() {
+        Map<Long, String> usernames = new HashMap<>();
+        for (AdminUser user : adminUserRepository.findAllWithOrganizer()) {
+            if (user.getRoles() != null && user.getRoles().contains(AdminRole.ORGANIZER)) {
+                usernames.putIfAbsent(user.getOrganizer().getId(), user.getUsername());
+            }
+        }
+        return usernames;
+    }
+
+    private OrganizerSummaryDto toSummary(Organizer organizer, String username, List<OrganizerEventDto> events,
+                                          Map<Long, long[]> packed) {
+        long[] row = packed.get(organizer.getId());
+        long eventsCount = row == null ? events.size() : row[0];
+        long tickets = row == null ? 0 : row[1];
+        long revenue = row == null ? 0 : row[2];
+        if (row == null && !events.isEmpty()) {
+            tickets = events.stream().mapToLong(OrganizerEventDto::ticketsSold).sum();
+            revenue = events.stream().mapToLong(OrganizerEventDto::revenueCents).sum();
+        }
+        return new OrganizerSummaryDto(
+                organizer.getId(),
+                organizer.getName(),
+                username,
+                organizer.getContactName(),
+                organizer.getPhone(),
+                organizer.getEmail(),
+                organizer.isEnabled(),
+                organizer.getCreatedAt(),
+                eventsCount,
+                tickets,
+                revenue,
+                events
+        );
+    }
+
+    private String blankToNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
+    }
+}

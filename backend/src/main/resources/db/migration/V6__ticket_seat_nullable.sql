@@ -1,0 +1,1 @@
+ALTER TABLE tickets ALTER COLUMN seat_id DROP NOT NULL;

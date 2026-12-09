@@ -5,17 +5,21 @@ import com.surnekev.ticketing.domain.Reservation;
 import com.surnekev.ticketing.domain.Seat;
 import com.surnekev.ticketing.domain.SeatCategory;
 import com.surnekev.ticketing.domain.Ticket;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 class TicketPdfServiceTest {
 
     @Test
-    void rendersTicketPdfForValidData() {
+    void rendersTicketPdfForValidData() throws IOException {
         TicketPdfService service = new TicketPdfService();
 
         SeatCategory category = SeatCategory.builder()
@@ -25,19 +29,19 @@ class TicketPdfServiceTest {
                 .build();
 
         Seat seat = Seat.builder()
-                .tableNumber(1)
-                .chairNumber(1)
+                .tableNumber(12)
+                .chairNumber(9)
                 .category(category)
                 .build();
 
         Concert concert = Concert.builder()
-                .title("«Test & Friends» — best hits")
-                .venue("Клуб «Совы & Co» <LOFT>")
-                .concertDate(Instant.now())
+                .title("Новогодний вечер с SAFARMUHAMMAD")
+                .venue("м. Текстильщики, улица Юных Ленинцев, 12, ресторан «АСАКИ»")
+                .concertDate(Instant.parse("2026-01-03T16:00:00Z"))
                 .build();
 
         Reservation reservation = Reservation.builder()
-                .buyerName("ООО «Лучший & Партнеры»")
+                .buyerName("ИСМОИЛОВ МУНИР")
                 .concert(concert)
                 .build();
 
@@ -53,6 +57,14 @@ class TicketPdfServiceTest {
         byte[] pdf = service.renderTicket(ticket, qr);
 
         assertThat(pdf).isNotEmpty();
+        try (PDDocument document = PDDocument.load(pdf)) {
+            assertThat(document.getNumberOfPages()).isEqualTo(2);
+            for (int i = 0; i < document.getNumberOfPages(); i++) {
+                PDRectangle box = document.getPage(i).getMediaBox();
+                assertThat(box.getWidth()).isCloseTo(TicketPdfService.PAGE_WIDTH_PT, within(1.5f));
+                assertThat(box.getHeight()).isCloseTo(TicketPdfService.PAGE_HEIGHT_PT, within(1.5f));
+            }
+        }
     }
 }
 

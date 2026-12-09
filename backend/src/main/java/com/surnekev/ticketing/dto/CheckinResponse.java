@@ -5,7 +5,7 @@ import com.surnekev.ticketing.dto.SeatDto;
 
 import java.time.Instant;
 
-public record CheckinResponse(
+public record   CheckinResponse(
         CheckinResult result,
         String buyerName,
         SeatDto seat,

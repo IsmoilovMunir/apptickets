@@ -3,6 +3,7 @@ package com.surnekev.ticketing.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.surnekev.ticketing.domain.Reservation;
+import com.surnekev.ticketing.domain.Seat;
 import com.surnekev.ticketing.domain.Ticket;
 import com.surnekev.ticketing.domain.TelegramLog;
 import com.surnekev.ticketing.repository.TelegramLogRepository;
@@ -26,6 +27,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -202,9 +204,18 @@ public class TelegramService {
     private String buildReservationText(String prefix, Reservation reservation) {
         boolean simpleMode = reservation.getConcert() != null && reservation.getConcert().isSimpleMode();
         String seats = reservation.getSeats().stream()
-                .map(seat -> simpleMode && seat.getCategory() != null
-                        ? seat.getCategory().getName()
-                        : "Стол " + seat.getTableNumber() + ", место " + seat.getChairNumber())
+                .sorted(Comparator.comparingInt(Seat::getTableNumber).thenComparingInt(Seat::getChairNumber))
+                .map(seat -> {
+                    boolean numbered = seat.getTableNumber() > 0
+                            || (reservation.getConcert() != null && !reservation.getConcert().isSimpleMode());
+                    if (!numbered && simpleMode && seat.getCategory() != null) {
+                        return seat.getCategory().getName();
+                    }
+                    if (reservation.getConcert() != null && reservation.getConcert().isTableSeating()) {
+                        return "Стол " + seat.getTableNumber();
+                    }
+                    return "Стол " + seat.getTableNumber() + ", место " + seat.getChairNumber();
+                })
                 .collect(Collectors.joining("\n"));
         
         // Рассчитываем итоговую цену
@@ -219,7 +230,8 @@ public class TelegramService {
                 .sum();
         
         String totalPriceFormatted = formatPrice(totalPriceCents);
-        String placesLabel = simpleMode ? "Билеты:" : "Места:";
+        boolean tableSeating = reservation.getConcert() != null && reservation.getConcert().isTableSeating();
+        String placesLabel = simpleMode && !tableSeating ? "Билеты:" : "Места:";
         
         return """
                 <b>%s</b>

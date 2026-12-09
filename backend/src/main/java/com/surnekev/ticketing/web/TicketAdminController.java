@@ -5,6 +5,7 @@ import com.surnekev.ticketing.dto.CancelReservationRequest;
 import com.surnekev.ticketing.dto.TicketBulkActionRequest;
 import com.surnekev.ticketing.dto.TicketBulkCancelRequest;
 import com.surnekev.ticketing.dto.TicketDto;
+import com.surnekev.ticketing.service.ConcertAccess;
 import com.surnekev.ticketing.service.ReservationService;
 import com.surnekev.ticketing.service.TicketService;
 import jakarta.validation.Valid;
@@ -27,11 +28,12 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/admin/tickets")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','ORGANIZER')")
 public class TicketAdminController {
 
     private final TicketService ticketService;
     private final ReservationService reservationService;
+    private final ConcertAccess concertAccess;
 
     @GetMapping
     public List<TicketDto> listTickets(@RequestParam(value = "status", required = false) TicketStatus status) {
@@ -40,6 +42,7 @@ public class TicketAdminController {
 
     @PostMapping("/{id}/confirm")
     public TicketDto confirmTicket(@PathVariable UUID id, Authentication authentication) {
+        concertAccess.assertCanManageTicket(id);
         reservationService.confirmTickets(List.of(id), authentication.getName());
         return ticketService.toDto(ticketService.getTicket(id));
     }
@@ -48,6 +51,7 @@ public class TicketAdminController {
     public TicketDto cancelTicket(@PathVariable UUID id,
                                   Authentication authentication,
                                   @RequestBody(required = false) @Valid CancelReservationRequest request) {
+        concertAccess.assertCanManageTicket(id);
         String reason = request != null && request.reason() != null ? request.reason() : "ticket cancel";
         reservationService.cancelTickets(List.of(id), authentication.getName(), reason, false);
         return ticketService.toDto(ticketService.getTicket(id));
@@ -56,6 +60,7 @@ public class TicketAdminController {
     @PostMapping("/confirm")
     public List<TicketDto> confirmTickets(@RequestBody @Valid TicketBulkActionRequest request,
                                           Authentication authentication) {
+        request.ticketIds().forEach(concertAccess::assertCanManageTicket);
         reservationService.confirmTickets(request.ticketIds(), authentication.getName());
         return toDtos(request.ticketIds());
     }
@@ -63,6 +68,7 @@ public class TicketAdminController {
     @PostMapping("/cancel")
     public List<TicketDto> cancelTickets(@RequestBody @Valid TicketBulkCancelRequest request,
                                          Authentication authentication) {
+        request.ticketIds().forEach(concertAccess::assertCanManageTicket);
         String reason = request.reason() != null ? request.reason() : "ticket cancel";
         reservationService.cancelTickets(request.ticketIds(), authentication.getName(), reason, false);
         return toDtos(request.ticketIds());
@@ -72,6 +78,7 @@ public class TicketAdminController {
     public TicketDto refundTicket(@PathVariable UUID id,
                                   Authentication authentication,
                                   @RequestBody(required = false) Map<String, String> request) {
+        concertAccess.assertCanManageTicket(id);
         String reason = request != null && request.get("reason") != null && !request.get("reason").isBlank() 
                 ? request.get("reason") 
                 : "ticket refund";
@@ -82,6 +89,7 @@ public class TicketAdminController {
     @PostMapping("/refund")
     public List<TicketDto> refundTickets(@RequestBody @Valid TicketBulkCancelRequest request,
                                          Authentication authentication) {
+        request.ticketIds().forEach(concertAccess::assertCanManageTicket);
         String reason = request.reason() != null ? request.reason() : "ticket refund";
         reservationService.refundTickets(request.ticketIds(), authentication.getName(), reason);
         return toDtos(request.ticketIds());

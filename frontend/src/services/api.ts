@@ -11,7 +11,8 @@ import type {
   SeatCategoryWithAvailability,
   SeatTableAssignment,
   AdminUser,
-  BulkCreateSeatsRequest
+  BulkCreateSeatsRequest,
+  OrganizerSummary
 } from '../types';
 
 const api = axios.create({
@@ -101,7 +102,37 @@ export interface LoginPayload {
 }
 
 export const login = async (payload: LoginPayload) => {
-  const { data } = await api.post<{ accessToken: string; expiresIn: number }>('/auth/login', payload);
+  const { data } = await api.post<{
+    accessToken: string;
+    expiresIn: number;
+    roles?: string[];
+    organizerId?: number | null;
+    organizerName?: string | null;
+  }>('/auth/login', payload);
+  return data;
+};
+
+export interface CreateOrganizerPayload {
+  name: string;
+  username: string;
+  password: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+}
+
+export const fetchOrganizers = async () => {
+  const { data } = await api.get<OrganizerSummary[]>('/admin/organizers');
+  return data;
+};
+
+export const fetchOrganizer = async (id: number) => {
+  const { data } = await api.get<OrganizerSummary>(`/admin/organizers/${id}`);
+  return data;
+};
+
+export const createOrganizer = async (payload: CreateOrganizerPayload) => {
+  const { data } = await api.post<OrganizerSummary>('/admin/organizers', payload);
   return data;
 };
 
@@ -202,6 +233,23 @@ export interface AddCategorySeatsPayload {
 
 export const addCategorySeats = async (payload: AddCategorySeatsPayload) => {
   const { data } = await api.post<{ created: number; message: string }>('/admin/seat-config/seats/add-category', payload);
+  return data;
+};
+
+export interface RestaurantTablesPayload {
+  concertId: number;
+  categoryId: number;
+  tablesCount: number;
+  chairsPerTable: number;
+}
+
+export const addRestaurantTables = async (payload: RestaurantTablesPayload) => {
+  const { data } = await api.post<{
+    created: number;
+    firstTable: number;
+    lastTable: number;
+    chairsPerTable: number;
+  }>('/admin/seat-config/seats/restaurant-tables', payload);
   return data;
 };
 

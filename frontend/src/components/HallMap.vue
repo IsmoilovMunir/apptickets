@@ -10,7 +10,8 @@
       <button type="button" class="zoom-btn reset" :disabled="zoom === baseZoom" @click="resetZoom">100%</button>
     </div>
     <div class="hall-map-viewport" ref="viewport">
-      <div class="hall-map" ref="svgHost" :style="zoomStyle" v-html="svgMarkup"></div>
+      <div v-if="schemeError" class="hall-map-error">{{ schemeError }}</div>
+      <div v-else class="hall-map" ref="svgHost" :style="zoomStyle" v-html="svgMarkup"></div>
     </div>
 
     <div v-if="blockedMessage" class="seat-toast">
@@ -36,8 +37,9 @@ const emit = defineEmits<{
 
 const svgHost = ref<HTMLElement | null>(null);
 const viewport = ref<HTMLElement | null>(null);
-const svgMarkup = ref<string>(hallSvg);
+const svgMarkup = ref<string>(props.schemeUrl ? '' : hallSvg);
 const loadingScheme = ref(false);
+const schemeError = ref<string | null>(null);
 const seatStore = useSeatStore();
 const seatElementsById = ref<Map<number, SVGElement>>(new Map());
 const seatElementsByLayout = ref<Map<number, SVGElement>>(new Map());
@@ -506,12 +508,16 @@ const handleSeatClick = (event: Event) => {
 
 const loadSchemeFromUrl = async (url: string) => {
   loadingScheme.value = true;
+  schemeError.value = null;
   try {
     const response = await fetch(url);
     if (!response.ok) {
-      throw new Error(`Failed to load scheme: ${response.statusText}`);
+      throw new Error(`Failed to load scheme: ${response.status}`);
     }
     const svgText = await response.text();
+    if (!svgText.includes('<svg')) {
+      throw new Error('Scheme response is not an SVG');
+    }
     svgMarkup.value = svgText;
     await nextTick();
     hydrateSvg();
@@ -519,12 +525,8 @@ const loadSchemeFromUrl = async (url: string) => {
     centerViewport('auto');
   } catch (error) {
     console.error('Error loading scheme from URL:', error);
-    // Fallback to default scheme
-    svgMarkup.value = hallSvg;
-    await nextTick();
-    hydrateSvg();
-    fitToViewport({ preserveRelative: false });
-    centerViewport('auto');
+    svgMarkup.value = '';
+    schemeError.value = 'Не удалось загрузить схему зала. Обновите страницу или загрузите схему ещё раз.';
   } finally {
     loadingScheme.value = false;
   }
@@ -598,6 +600,7 @@ watch(
     if (newUrl) {
       await loadSchemeFromUrl(newUrl);
     } else {
+      schemeError.value = null;
       svgMarkup.value = hallSvg;
       await nextTick();
       hydrateSvg();
@@ -639,5 +642,17 @@ watch(
   }
 );
 </script>
+
+<style scoped>
+.hall-map-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--bs-secondary-color, #6c757d);
+}
+</style>
 
 

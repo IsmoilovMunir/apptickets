@@ -148,7 +148,32 @@ export interface ReservationCreatedEvent {
   expiresAt: string;
 }
 
-export type AdminRole = 'ADMIN' | 'MANAGER' | 'CHECKIN';
+export type AdminRole = 'ADMIN' | 'MANAGER' | 'CHECKIN' | 'ORGANIZER';
+
+export interface OrganizerEvent {
+  id: number;
+  title: string;
+  slug: string;
+  concertDate?: string | null;
+  venue?: string | null;
+  ticketsSold: number;
+  revenueCents: number;
+}
+
+export interface OrganizerSummary {
+  id: number;
+  name: string;
+  username?: string | null;
+  contactName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  enabled: boolean;
+  createdAt?: string | null;
+  eventsCount: number;
+  ticketsSold: number;
+  revenueCents: number;
+  events: OrganizerEvent[];
+}
 
 export interface AdminUser {
   id: string;

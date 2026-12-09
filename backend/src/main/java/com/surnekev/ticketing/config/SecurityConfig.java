@@ -11,6 +11,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,6 +31,21 @@ public class SecurityConfig {
     @Value("${spring.data.redis.enabled:true}")
     private boolean redisEnabled;
 
+    @Value("${app.swagger-enabled:true}")
+    private boolean swaggerEnabled;
+
+    @Value("${app.cors-allowed-origins:*}")
+    private String corsAllowedOrigins;
+
+    /**
+     * Схемы и афиши лежат вне контроллеров. Игнорируем цепочку фильтров,
+     * иначе статический ресурс /uploads/** получает 403 до раздачи файла.
+     */
+    @Bean
+    public WebSecurityCustomizer uploadsSecurityCustomizer() {
+        return web -> web.ignoring().requestMatchers("/uploads/**");
+    }
+
     @Bean
     public SecurityFilterChain apiSecurity(HttpSecurity http,
                                            JwtAuthenticationFilter jwtAuthenticationFilter,
@@ -40,7 +56,8 @@ public class SecurityConfig {
         http.csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(registry -> registry
+                .authorizeHttpRequests(registry -> {
+                        registry
                         // Разрешаем OPTIONS для CORS preflight
                         .requestMatchers(HttpMethod.OPTIONS, "/api/**").permitAll()
                         // Публичные эндпоинты
@@ -51,14 +68,16 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/partner-request").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/api/telegram/webhook").permitAll()
-                        // Публичный доступ к загруженным файлам
-                        .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
-                        // Swagger только для разработки - в продакшене закрыть!
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**").permitAll()
+                        // Публичный доступ к загруженным файлам (схемы, афиши)
+                        .requestMatchers("/uploads/**").permitAll();
+                        if (swaggerEnabled) {
+                            registry.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                        }
+                        registry
                         // Все админские эндпоинты требуют аутентификации
-                        .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "MANAGER", "CHECKIN")
-                        .anyRequest().authenticated()
-                )
+                        .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "MANAGER", "CHECKIN", "ORGANIZER")
+                        .anyRequest().authenticated();
+                })
                 .addFilterBefore(rateLimitFilterToUse, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
@@ -67,7 +86,15 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("*"));
+        List<String> origins = Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
+        if (origins.size() == 1 && "*".equals(origins.get(0))) {
+            configuration.setAllowedOriginPatterns(List.of("*"));
+        } else {
+            configuration.setAllowedOrigins(origins);
+        }
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);

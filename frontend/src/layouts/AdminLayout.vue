@@ -6,8 +6,9 @@
           <img :src="logoImg" alt="App Ticket" class="admin-logo-img" />
         </RouterLink>
         <nav class="d-flex gap-3 align-items-center">
-          <RouterLink v-if="isAuthenticated" class="nav-link text-white-50" to="/admin">Панель управления</RouterLink>
-          <RouterLink v-if="isAuthenticated" class="nav-link text-white-50" to="/admin/concerts">Концерты</RouterLink>
+          <RouterLink v-if="isAuthenticated && adminStore.isPlatformAdmin" class="nav-link text-white-50" to="/admin">Организаторы</RouterLink>
+          <RouterLink v-if="isAuthenticated && !adminStore.isPlatformAdmin" class="nav-link text-white-50" to="/admin">Панель</RouterLink>
+          <RouterLink v-if="isAuthenticated && (adminStore.isPlatformAdmin || adminStore.isOrganizer)" class="nav-link text-white-50" to="/admin/concerts">Мероприятия</RouterLink>
           <RouterLink v-if="isAuthenticated" class="nav-link text-white-50" to="/checkin">Чек-ин</RouterLink>
           <RouterLink class="nav-link text-white-50" to="/">← На сайт</RouterLink>
           <button v-if="isAuthenticated" class="btn btn-outline-light btn-sm" @click="handleSignOut">Выйти</button>

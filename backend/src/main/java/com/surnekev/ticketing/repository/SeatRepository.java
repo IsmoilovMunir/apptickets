@@ -24,7 +24,8 @@ public interface SeatRepository extends JpaRepository<Seat, Long> {
 
     List<Seat> findAllByConcertId(Long concertId);
 
-    List<Seat> findByConcertIdAndCategory_IdAndStatusOrderByIdAsc(Long concertId, Long categoryId, SeatStatus status, Pageable pageable);
+    List<Seat> findByConcertIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
+            Long concertId, Long categoryId, SeatStatus status, Pageable pageable);
 
     Set<Seat> findByIdIn(Set<Long> ids);
 

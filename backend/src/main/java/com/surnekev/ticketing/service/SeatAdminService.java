@@ -11,11 +11,13 @@ import com.surnekev.ticketing.dto.CreateSeatCategoryRequest;
 import com.surnekev.ticketing.dto.SeatCategoryDto;
 import com.surnekev.ticketing.dto.SeatCategoryUpdateRequest;
 import com.surnekev.ticketing.dto.SeatPriceOverrideRequest;
+import com.surnekev.ticketing.dto.RestaurantTablesRequest;
 import com.surnekev.ticketing.dto.SeatTableAssignmentDto;
 import com.surnekev.ticketing.dto.SimpleCreateSeatsRequest;
 import com.surnekev.ticketing.repository.ConcertRepository;
 import com.surnekev.ticketing.repository.SeatCategoryRepository;
 import com.surnekev.ticketing.repository.SeatRepository;
+import com.surnekev.ticketing.repository.TicketRepository;
 import jakarta.persistence.CacheRetrieveMode;
 import jakarta.persistence.CacheStoreMode;
 import jakarta.persistence.EntityManager;
@@ -36,8 +38,10 @@ public class SeatAdminService {
 
     private final SeatCategoryRepository seatCategoryRepository;
     private final SeatRepository seatRepository;
+    private final TicketRepository ticketRepository;
     private final ConcertRepository concertRepository;
     private final EntityManager entityManager;
+    private final ConcertAccess concertAccess;
 
     @Transactional(readOnly = true)
     public List<SeatCategoryDto> listCategories() {
@@ -132,6 +136,7 @@ public class SeatAdminService {
             // Переопределение цены для конкретного места
             Seat seat = seatRepository.findById(request.seatId())
                     .orElseThrow(() -> new IllegalArgumentException("Seat not found"));
+            guardSeat(seat);
             seat.setPriceOverrideCents(request.priceCents());
             seats = List.of(seat);
         } else {
@@ -155,6 +160,7 @@ public class SeatAdminService {
 
     @Transactional
     public int bulkCreateSeats(BulkCreateSeatsRequest request) {
+        concertAccess.assertCanManage(request.concertId());
         Concert concert = concertRepository.findById(request.concertId())
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
         SeatCategory category = seatCategoryRepository.findById(request.categoryId())
@@ -189,6 +195,7 @@ public class SeatAdminService {
 
     @Transactional
     public int simpleCreateSeats(SimpleCreateSeatsRequest request) {
+        concertAccess.assertCanManage(request.concertId());
         Concert concert = concertRepository.findById(request.concertId())
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
 
@@ -227,26 +234,28 @@ public class SeatAdminService {
      */
     @Transactional
     public int addCategorySeats(AddCategorySeatsRequest request) {
+        concertAccess.assertCanManage(request.concertId());
         Concert concert = concertRepository.findById(request.concertId())
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
         SeatCategory category = seatCategoryRepository.findById(request.categoryId())
                 .orElseThrow(() -> new IllegalArgumentException("Seat category not found"));
 
-        // Find max tableNumber used for this category to avoid duplicates
         List<Seat> existingSeats = seatRepository.findAllByConcertId(request.concertId());
+        if (concert.isTableSeating()) {
+            return appendRestaurantChairs(concert, category, existingSeats, request.quantity());
+        }
+
+        // Find max tableNumber used for this category to avoid duplicates
         int maxTableNumber = existingSeats.stream()
                 .mapToInt(Seat::getTableNumber)
                 .max()
                 .orElse(-1);
-        
+
         // Use next table number for new category
         int tableNumber = maxTableNumber + 1;
-        
-        // Find max chair number for this new table (should be 0 since it's new)
-        int maxChair = 0;
 
         List<Seat> newSeats = new ArrayList<>();
-        for (int chair = maxChair + 1; chair <= maxChair + request.quantity(); chair++) {
+        for (int chair = 1; chair <= request.quantity(); chair++) {
             Seat seat = Seat.builder()
                     .concert(concert)
                     .tableNumber(tableNumber)
@@ -259,6 +268,104 @@ public class SeatAdminService {
 
         seatRepository.saveAll(newSeats);
         return newSeats.size();
+    }
+
+    /**
+     * Continue an existing restaurant layout: fill the last table, then open the next ones.
+     * Chairs per table are taken from the fullest table already saved (for example 11).
+     */
+    private int appendRestaurantChairs(Concert concert, SeatCategory category, List<Seat> existingSeats, int quantity) {
+        int chairsPerTable = existingSeats.stream()
+                .filter(seat -> seat.getTableNumber() > 0)
+                .mapToInt(Seat::getChairNumber)
+                .max()
+                .orElse(11);
+        int lastTable = existingSeats.stream()
+                .mapToInt(Seat::getTableNumber)
+                .filter(table -> table > 0)
+                .max()
+                .orElse(0);
+        int chairsOnLastTable = existingSeats.stream()
+                .filter(seat -> seat.getTableNumber() == lastTable)
+                .mapToInt(Seat::getChairNumber)
+                .max()
+                .orElse(0);
+
+        List<Seat> newSeats = new ArrayList<>();
+        int remaining = quantity;
+        int table = lastTable == 0 ? 1 : lastTable;
+        int nextChair = chairsOnLastTable + 1;
+        if (lastTable == 0 || nextChair > chairsPerTable) {
+            table = lastTable + 1;
+            nextChair = 1;
+        }
+        while (remaining > 0) {
+            newSeats.add(Seat.builder()
+                    .concert(concert)
+                    .tableNumber(table)
+                    .chairNumber(nextChair)
+                    .category(category)
+                    .status(SeatStatus.AVAILABLE)
+                    .build());
+            remaining--;
+            nextChair++;
+            if (nextChair > chairsPerTable) {
+                table++;
+                nextChair = 1;
+            }
+        }
+        seatRepository.saveAll(newSeats);
+        return newSeats.size();
+    }
+
+    /**
+     * Append restaurant tables without removing seats that already exist.
+     * 50 tables × 11 chairs becomes table 1 seat 1 … table 50 seat 11.
+     * The next call continues at table 51.
+     */
+    @Transactional
+    public RestaurantTablesCreated addRestaurantTables(RestaurantTablesRequest request) {
+        concertAccess.assertCanManage(request.concertId());
+        Concert concert = concertRepository.findById(request.concertId())
+                .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
+        if (!concert.isSimpleMode()) {
+            throw new IllegalArgumentException("Столы добавляются только в простом режиме");
+        }
+        SeatCategory category = seatCategoryRepository.findById(request.categoryId())
+                .orElseThrow(() -> new IllegalArgumentException("Seat category not found"));
+
+        int total = request.tablesCount() * request.chairsPerTable();
+        if (total > 5000) {
+            throw new IllegalArgumentException("За один раз можно добавить не больше 5000 мест");
+        }
+
+        int firstTable = seatRepository.findAllByConcertId(request.concertId()).stream()
+                .mapToInt(Seat::getTableNumber)
+                .filter(table -> table > 0)
+                .max()
+                .orElse(0) + 1;
+
+        List<Seat> newSeats = new ArrayList<>();
+        for (int table = firstTable; table < firstTable + request.tablesCount(); table++) {
+            for (int chair = 1; chair <= request.chairsPerTable(); chair++) {
+                newSeats.add(Seat.builder()
+                        .concert(concert)
+                        .tableNumber(table)
+                        .chairNumber(chair)
+                        .category(category)
+                        .status(SeatStatus.AVAILABLE)
+                        .build());
+            }
+        }
+
+        concert.setTableSeating(true);
+        concertRepository.save(concert);
+        seatRepository.saveAll(newSeats);
+        int lastTable = firstTable + request.tablesCount() - 1;
+        return new RestaurantTablesCreated(newSeats.size(), firstTable, lastTable, request.chairsPerTable());
+    }
+
+    public record RestaurantTablesCreated(int created, int firstTable, int lastTable, int chairsPerTable) {
     }
 
     private SeatTableAssignmentDto buildAssignment(int tableNumber, List<Seat> seats) {
@@ -309,6 +416,7 @@ public class SeatAdminService {
     public void blockSeat(Long seatId) {
         Seat seat = seatRepository.findById(seatId)
                 .orElseThrow(() -> new IllegalArgumentException("Seat not found"));
+        guardSeat(seat);
         if (seat.getStatus() == SeatStatus.SOLD) {
             throw new IllegalStateException("Cannot block a sold seat");
         }
@@ -321,6 +429,7 @@ public class SeatAdminService {
     public void unblockSeat(Long seatId) {
         Seat seat = seatRepository.findById(seatId)
                 .orElseThrow(() -> new IllegalArgumentException("Seat not found"));
+        guardSeat(seat);
         if (seat.getStatus() != SeatStatus.BLOCKED) {
             throw new IllegalStateException("Seat is not blocked");
         }
@@ -332,18 +441,38 @@ public class SeatAdminService {
     @Transactional
     public void deleteSeat(Long seatId) {
         Seat seat = seatRepository.findById(seatId)
-                .orElseThrow(() -> new IllegalArgumentException("Seat not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Место не найдено"));
+        guardSeat(seat);
         if (seat.getStatus() == SeatStatus.SOLD) {
-            throw new IllegalStateException("Cannot delete a sold seat");
+            throw new IllegalArgumentException("Нельзя удалить проданное место");
         }
-        // Remove from reservation_seats join table first
+        if (seat.getStatus() == SeatStatus.HELD) {
+            throw new IllegalArgumentException("Нельзя удалить место: оно удерживается в заказе");
+        }
+        ticketRepository.detachCancelledFromSeat(seatId);
+        if (ticketRepository.existsBySeat_Id(seatId)) {
+            throw new IllegalArgumentException("Нельзя удалить место: на него оформлен билет");
+        }
         seatRepository.deleteReservationSeatsBySeatId(seatId);
         seatRepository.delete(seat);
     }
 
+    private void guardSeat(Seat seat) {
+        if (seat.getConcert() != null) {
+            concertAccess.assertCanManage(seat.getConcert().getId());
+        }
+    }
+
     private Long resolveConcertId(Long concertId) {
         if (concertId != null) {
+            concertAccess.assertCanManage(concertId);
             return concertId;
+        }
+        Long organizerId = concertAccess.scopedOrganizerId();
+        if (organizerId != null) {
+            return concertRepository.findFirstByOrganizerIdOrderByConcertDateAsc(organizerId)
+                    .map(Concert::getId)
+                    .orElseThrow(() -> new IllegalArgumentException("Сначала создайте мероприятие"));
         }
         return concertRepository.findFirstByOrderByConcertDateAsc()
                 .map(Concert::getId)

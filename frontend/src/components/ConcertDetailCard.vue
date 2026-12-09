@@ -12,63 +12,74 @@
         <span></span>
       </button>
 
-      <section class="concert-detail-card__inner">
-        <!-- На мобильном: заголовок, дата, кнопка, место — сверху -->
-        <div class="concert-detail-card__mobile-top">
-          <h1 class="concert-detail-card__title">{{ concert.title }}</h1>
-          <time :datetime="concert.concertDate" class="event-info__time">
-            {{ formattedDate }}
-          </time>
-          <div class="top_btn for-mobile" v-if="formattedPrice">
-            <button class="btn btn_buy" @click="$emit('buy')">
-              Купить от {{ formattedPrice }}
-            </button>
+      <section class="event">
+        <div class="event-hero">
+          <img :src="posterImage" :alt="concert.title" class="event-hero__img" />
+        </div>
+
+        <div class="event-head">
+          <div class="event-pills">
+            <span v-if="concert.ageRestriction" class="event-pill">{{ concert.ageRestriction }}</span>
+            <span v-if="concert.eventType" class="event-pill event-pill--ghost">{{ concert.eventType }}</span>
           </div>
-          <div class="event-info__mobile for-mobile">
-            <span v-if="concert.ageRestriction" class="event-info__age">{{ concert.ageRestriction }}</span>
-            <span class="event-info__venue">{{ concert.venue }}</span>
+          <h1 class="event-hero__title">{{ concert.title }}</h1>
+        </div>
+
+        <div class="event-facts">
+          <div class="event-fact">
+            <i class="bi bi-calendar3"></i>
+            <div>
+              <span>Дата</span>
+              <strong>{{ dateLabel }}</strong>
+              <small v-if="weekdayLabel">{{ weekdayLabel }}</small>
+            </div>
+          </div>
+          <div class="event-fact">
+            <i class="bi bi-clock"></i>
+            <div>
+              <span>Время</span>
+              <strong>{{ timeLabel }}</strong>
+              <small v-if="guestLabel">Гости с {{ guestLabel }}</small>
+            </div>
+          </div>
+          <div class="event-fact">
+            <i class="bi bi-geo-alt"></i>
+            <div>
+              <span>Площадка</span>
+              <strong>{{ venueLabel }}</strong>
+              <small v-if="cityLabel">{{ cityLabel }}</small>
+            </div>
           </div>
         </div>
 
-        <!-- Баннер (картинка) -->
-        <div class="poster_wrapper poster_wrapper--top" v-if="posterImage">
-          <img :src="posterImage" :alt="concert.title" class="poster_img" />
-        </div>
-
-        <div class="event-info for-desktop">
-          <time :datetime="concert.concertDate" class="event-info__time">
-            {{ formattedDate }}
-          </time>
-          <span class="event-info__name-block">
-            <span class="event-info__venue">{{ concert.venue }}</span>
-            <span v-if="concert.ageRestriction" class="event-info__age">
-              {{ concert.ageRestriction }}
-            </span>
-          </span>
-        </div>
-
-        <div class="col">
-          <div class="text" v-html="formattedDescription"></div>
-          <button
-            v-if="formattedPrice"
-            class="btn btn_buy"
-            @click="$emit('buy')"
-          >
-            Купить от {{ formattedPrice }}
+        <div v-if="formattedPrice" class="event-buy">
+          <div>
+            <span>Стоимость</span>
+            <strong>от {{ formattedPrice }}</strong>
+          </div>
+          <button class="event-buy__btn" type="button" @click="$emit('buy')">
+            {{ concert.simpleMode ? 'Купить билеты' : 'Выбрать места' }}
           </button>
         </div>
 
-        <div v-if="addressForMaps || hasCoordinates" class="bottom_area">
+        <div v-if="concert.description" class="event-block">
+          <h2>О событии</h2>
+          <div class="event-text" v-html="formattedDescription"></div>
+        </div>
+
+        <div v-if="addressForMaps || hasCoordinates" class="event-block event-block--place">
+          <h2>Как добраться</h2>
           <a
             v-if="addressForMaps"
             :href="yandexMapsUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="bottom_area__address"
+            class="event-address"
           >
-            <i class="bi bi-geo-alt me-2"></i>{{ addressForMaps }}
+            <i class="bi bi-geo-alt"></i>
+            <span>{{ addressForMaps }}</span>
           </a>
-          <div v-if="hasCoordinates" class="bottom_area__map">
+          <div v-if="hasCoordinates && !hideMap" class="event-map">
             <YandexMap
               :lat="concert.venueLat!"
               :lon="concert.venueLon!"
@@ -91,8 +102,9 @@ const props = withDefaults(
   defineProps<{
     concert: Concert;
     asModal?: boolean;
+    hideMap?: boolean;
   }>(),
-  { asModal: false }
+  { asModal: false, hideMap: false }
 );
 
 defineEmits<{
@@ -102,23 +114,55 @@ defineEmits<{
 
 const posterImage = computed(() => props.concert.posterUrl || fallbackPoster);
 
-const formattedDate = computed(() => {
-  if (!props.concert.concertDate) return '';
+const moscowDate = computed(() => {
+  if (!props.concert.concertDate) return null;
   const date = new Date(props.concert.concertDate);
-  if (isNaN(date.getTime())) return props.concert.concertDate;
+  return isNaN(date.getTime()) ? null : date;
+});
+
+const dateLabel = computed(() => {
+  const date = moscowDate.value;
+  if (!date) return props.concert.concertDate || 'Дата уточняется';
   return date.toLocaleDateString('ru-RU', {
-    weekday: 'long',
+    timeZone: 'Europe/Moscow',
     day: 'numeric',
     month: 'long',
+    year: 'numeric'
+  });
+});
+
+const weekdayLabel = computed(() => {
+  const date = moscowDate.value;
+  if (!date) return '';
+  return date.toLocaleDateString('ru-RU', {
+    timeZone: 'Europe/Moscow',
+    weekday: 'long'
+  });
+});
+
+const timeLabel = computed(() => formatClock(props.concert.concertDate));
+
+const guestLabel = computed(() => {
+  const guest = formatClock(props.concert.guestStartTime);
+  if (!guest || guest === timeLabel.value) return '';
+  return guest;
+});
+
+function formatClock(value?: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('ru-RU', {
+    timeZone: 'Europe/Moscow',
     hour: '2-digit',
     minute: '2-digit'
   });
-});
+}
 
 const formattedPrice = computed(() => {
   const cents = props.concert.minTicketPriceCents;
   if (cents == null || cents < 0) return null;
-  return `${Math.floor(cents / 100).toLocaleString('ru-RU')} руб.`;
+  return `${Math.floor(cents / 100).toLocaleString('ru-RU')} ₽`;
 });
 
 const formattedDescription = computed(() => {
@@ -126,8 +170,17 @@ const formattedDescription = computed(() => {
   return desc.replace(/\n/g, '<br>');
 });
 
+const venueLabel = computed(() => (props.concert.venue || '').trim() || 'Уточняется');
+
+const cityLabel = computed(() => {
+  const city = (props.concert.city || '').trim();
+  const venue = (props.concert.venue || '').trim();
+  if (!city || city.toLowerCase() === venue.toLowerCase()) return '';
+  return city;
+});
+
 const addressForMaps = computed(() => {
-  return props.concert.city || props.concert.venue || '';
+  return (props.concert.city || props.concert.venue || '').trim();
 });
 
 const yandexMapsUrl = computed(() => {
@@ -168,17 +221,18 @@ const hasCoordinates = computed(() => {
 
 .concert-detail-card__content {
   position: relative;
-  background: #fff;
-  border-radius: 16px;
-  max-width: 640px;
   width: 100%;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+  background: transparent;
 }
 
 .concert-detail-card--modal .concert-detail-card__content {
   margin: auto;
+  max-width: 640px;
   max-height: calc(100vh - 40px);
   overflow-y: auto;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
 }
 
 .concert-detail-card__close {
@@ -222,220 +276,196 @@ const hasCoordinates = computed(() => {
   transform: rotate(90deg);
 }
 
-.concert-detail-card__inner {
-  padding: 0 0 28px;
-}
-
-.poster_wrapper--top {
-  margin: 0 0 24px;
-  border-radius: 16px 16px 0 0;
-  overflow: hidden;
-}
-
-.concert-detail-card__title,
-.event-info,
-.top_btn,
-.col,
-.bottom_area,
-.concert-detail-card__mobile-top {
-  padding-left: 24px;
-  padding-right: 24px;
-}
-
-.concert-detail-card__mobile-top {
-  display: none;
-}
-
-.concert-detail-card__title {
-  font-size: 1.75rem;
-  font-weight: 700;
-  margin: 0 0 20px;
-  padding-top: 24px;
-  line-height: 1.3;
-  color: #1a1a1a;
-}
-
-.concert-detail-card__mobile-top .concert-detail-card__title {
-  padding-top: 0;
-  margin-bottom: 12px;
-}
-
-.event-info {
-  margin-bottom: 24px;
-}
-
-.event-info__time {
-  display: block;
-  font-size: 1rem;
-  color: #555;
-  margin-bottom: 8px;
-}
-
-.event-info__name-block {
+.event-hero {
+  height: 320px;
+  background: #f4f5f2;
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  justify-content: center;
 }
 
-.event-info__venue {
-  font-size: 1rem;
-  color: #333;
-}
-
-.event-info__age {
-  background: #f0f0f0;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  color: #555;
-}
-
-.event-info__mobile {
-  display: none;
-}
-
-.center_area {
-  margin-bottom: 24px;
-}
-
-.top_btn.for-mobile {
-  margin-bottom: 16px;
-}
-
-.top_btn.for-mobile .btn_buy {
+.event-hero__img {
   width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
-.poster_wrapper {
-  overflow: hidden;
+.event-head {
+  padding: 20px 24px 0;
 }
 
-.poster_img {
-  width: 100%;
-  display: block;
-  max-height: 420px;
-  object-fit: cover;
+.event-pills {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
-.col {
-  margin-top: 20px;
+.event-hero__title {
+  margin: 0;
+  color: #111;
+  font-size: clamp(1.8rem, 4vw, 2.4rem);
+  line-height: 1.1;
+  font-weight: 750;
 }
 
-.text {
-  font-size: 0.95rem;
-  line-height: 1.65;
-  color: #444;
-  margin-bottom: 24px;
-}
-
-.text :deep(br) {
-  display: block;
-  margin-top: 0.5em;
-}
-
-.btn {
-  display: inline-block;
-  padding: 14px 28px;
-  background: #1a1a1a;
-  color: #fff;
-  font-weight: 600;
-  font-size: 1rem;
-  border: none;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s;
-}
-
-.btn:hover,
-.btn:active,
-.btn:focus {
-  background: #DBFF06;
-  color: #000;
-}
-
-.btn_buy {
-  width: 100%;
-  text-align: center;
-}
-
-.bottom_area {
-  padding-top: 20px;
-  border-top: 1px solid #eee;
-}
-
-.bottom_area__address {
+.event-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 0.95rem;
-  color: #1a73e8;
-  text-decoration: none;
-  transition: color 0.2s;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #dbff06;
+  color: #111;
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
-.bottom_area__address:hover {
-  color: #1557b0;
-  text-decoration: underline;
+.event-pill--ghost {
+  background: #fff;
+  color: #111;
+  border: 1px solid #e4e4e4;
 }
 
-.bottom_area__map {
-  margin-top: 16px;
+.event-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 18px 20px 0;
+}
+
+.event-fact {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f6f7f4;
+}
+
+.event-fact i {
+  color: #111;
+  font-size: 1.05rem;
+  margin-top: 2px;
+}
+
+.event-fact span,
+.event-buy span,
+.event-block h2 {
+  display: block;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #777;
+  font-weight: 700;
+}
+
+.event-fact strong,
+.event-buy strong {
+  display: block;
+  margin-top: 2px;
+  color: #161616;
+  font-size: 0.98rem;
+  line-height: 1.3;
+}
+
+.event-fact small {
+  display: block;
+  margin-top: 2px;
+  color: #666;
+  font-size: 0.78rem;
+}
+
+.event-buy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 16px 20px 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: #111;
+  color: #fff;
+}
+
+.event-buy span {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.event-buy strong {
+  color: #fff;
+  font-size: 1.35rem;
+}
+
+.event-buy__btn {
+  border: none;
   border-radius: 12px;
+  background: #dbff06;
+  color: #111;
+  font-weight: 750;
+  font-size: 1rem;
+  padding: 14px 22px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.event-buy__btn:hover {
+  background: #e8ff4d;
+}
+
+.event-block {
+  padding: 22px 24px 0;
+}
+
+.event-block h2 {
+  margin: 0 0 10px;
+  letter-spacing: 0.04em;
+}
+
+.event-text {
+  color: #333;
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.event-block--place {
+  padding-bottom: 24px;
+}
+
+.event-address {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #111;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.event-address:hover {
+  color: #18723f;
+}
+
+.event-map {
+  margin-top: 14px;
+  border-radius: 14px;
   overflow: hidden;
   border: 1px solid #eee;
 }
 
-
-@media (min-width: 576px) {
-  .btn_buy {
-    width: auto;
+@media (max-width: 700px) {
+  .event-hero {
+    height: 260px;
   }
 
-  .top_btn.for-mobile {
-    display: none;
-  }
-}
-
-@media (max-width: 575px) {
-  .concert-detail-card__mobile-top {
-    display: block;
-    padding-top: 24px;
-    padding-bottom: 20px;
-    border-bottom: 1px solid #eee;
+  .event-facts {
+    grid-template-columns: 1fr;
   }
 
-  .concert-detail-card__mobile-top .event-info__time {
-    margin-bottom: 12px;
-  }
-
-  .concert-detail-card__mobile-top .top_btn {
-    margin: 16px 0 12px;
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .concert-detail-card__mobile-top .event-info__mobile {
-    margin: 0;
-    padding: 0;
-  }
-
-  .for-desktop {
-    display: none;
-  }
-
-  .for-mobile {
-    display: block;
-  }
-
-  .event-info__mobile {
-    display: flex;
+  .event-buy {
     flex-direction: column;
-    gap: 8px;
+    align-items: stretch;
   }
 
-  .poster_wrapper--top {
-    border-radius: 0;
-    margin-bottom: 24px;
+  .event-buy__btn {
+    width: 100%;
   }
 }
 </style>

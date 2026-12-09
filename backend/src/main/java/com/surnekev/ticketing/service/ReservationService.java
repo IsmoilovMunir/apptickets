@@ -65,7 +65,7 @@ public class ReservationService {
             Set<Long> result = new HashSet<>();
             for (CategoryQuantityRequest cq : request.categoryQuantities()) {
                 if (cq.quantity() <= 0) continue;
-                List<Seat> available = seatRepository.findByConcertIdAndCategory_IdAndStatusOrderByIdAsc(
+                List<Seat> available = seatRepository.findByConcertIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
                         concertId, cq.categoryId(), SeatStatus.AVAILABLE, PageRequest.of(0, cq.quantity()));
                 if (available.size() < cq.quantity()) {
                     throw new IllegalStateException("Not enough available seats for category " + cq.categoryId()

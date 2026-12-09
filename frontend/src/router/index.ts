@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import HomePage from '../views/HomePage.vue';
-import AdminDashboard from '../views/AdminDashboard.vue';
+import AdminHome from '../views/AdminHome.vue';
 import CheckinDashboard from '../views/CheckinDashboard.vue';
 import AdminLayout from '../layouts/AdminLayout.vue';
 import ConcertPage from '../views/ConcertPage.vue';
@@ -22,7 +22,7 @@ const router = createRouter({
         {
           path: '',
           name: 'admin',
-          component: AdminDashboard
+          component: AdminHome
         },
         {
           path: 'concerts',

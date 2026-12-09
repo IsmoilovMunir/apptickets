@@ -20,6 +20,7 @@
         <ConcertDetailCard
           :concert="concert"
           :as-modal="false"
+          :hide-map="showModal"
           @buy="openModal"
         />
       </div>
@@ -117,44 +118,44 @@ watch(
 
 <style scoped>
 .concert-page {
-  padding: 20px 0 40px;
+  padding: 28px 16px 56px;
 }
 
 .concert-page__content {
   position: relative;
   background: #fff;
-  border-radius: 16px;
-  max-width: 680px;
+  border-radius: 24px;
+  max-width: 760px;
   width: 100%;
   margin: 0 auto;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgba(17, 17, 17, 0.12);
 }
 
 .concert-page__card-wrapper {
   position: relative;
-  padding: 24px 16px 40px;
 }
 
 .concert-page__close {
   position: absolute;
-  top: 16px;
-  right: 16px;
-  width: 44px;
-  height: 44px;
+  top: 14px;
+  right: 14px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  color: #fff;
+  background: #fff;
+  color: #111;
   border-radius: 50%;
   text-decoration: none;
-  font-size: 1.25rem;
-  z-index: 10;
-  transition: background 0.2s;
+  font-size: 1.05rem;
+  z-index: 3;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
 }
 
 .concert-page__close:hover {
-  background: rgba(0, 0, 0, 0.7);
+  background: #111;
   color: #fff;
 }
 </style>

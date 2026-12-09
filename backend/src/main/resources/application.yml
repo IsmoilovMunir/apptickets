@@ -89,3 +89,7 @@ file:
   upload:
     directory: ${FILE_UPLOAD_DIR:uploads}
     base-url: ${FILE_UPLOAD_BASE_URL:/uploads}
+
+app:
+  swagger-enabled: true
+  cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:*}

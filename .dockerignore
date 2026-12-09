@@ -1,0 +1,9 @@
+.git
+**/.env
+**/.env.*
+**/node_modules
+**/.vite
+**/target
+**/*.log
+.DS_Store
+infrastructure/ssl

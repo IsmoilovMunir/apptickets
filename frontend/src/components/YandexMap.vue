@@ -112,6 +112,9 @@ onUnmounted(() => {
 
 <style scoped>
 .yandex-map-wrapper {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid #eee;

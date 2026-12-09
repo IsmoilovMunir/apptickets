@@ -11,10 +11,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @Slf4j
@@ -23,87 +26,79 @@ public class TicketPdfService {
     private static final ZoneId MOSCOW_ZONE = ZoneId.of("Europe/Moscow");
     private static final DateTimeFormatter DATE_TIME_FORMATTER =
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(MOSCOW_ZONE);
-    
-    private static final String ORGANIZER_NAME = "App Ticket";
-    
-    private static final String FULL_RULES = """
-            <div class="rules-content">
-              <p class="rules-intro">Данный документ является билетом и предоставляет право на посещение мероприятия.</p>
-              <p class="rules-intro">Билет действителен на одно лицо.</p>
-              <p class="rules-intro">Билет необходимо предъявить на входе.</p>
-              
-              <div class="rules-divider">⸻</div>
-              
-              <h3 class="rules-subtitle">Билеты</h3>
-              <ul class="rules-list">
-                <li>Не копируйте и не перепродавайте билет.</li>
-                <li>Сохраняйте в целостности все штрихкоды и QR-коды на билете.</li>
-                <li>Не размещайте фото билета в социальных сетях — злоумышленники могут воспользоваться им.</li>
-                <li>Организатор не несёт ответственности за поддельные билеты или билеты, приобретённые вне официальных каналов.</li>
-                <li>В случае утери билета вы можете скачать его повторно из письма или запросить у службы поддержки.</li>
-              </ul>
-              
-              <div class="rules-divider">⸻</div>
-              
-              <h3 class="rules-subtitle">Поведение на мероприятии</h3>
-              <ul class="rules-list">
-                <li>Соблюдайте правила поведения в общественных местах и нормы этикета ресторанов.</li>
-                <li>Занимайте места согласно купленному билету.</li>
-                <li>Сохраняйте билет до окончания мероприятия и предъявляйте его по требованию администрации или службы охраны.</li>
-              </ul>
-              
-              <h3 class="rules-subtitle">Запрещено приносить:</h3>
-              <ul class="rules-list">
-                <li>огнестрельное, газовое или холодное оружие;</li>
-                <li>пиротехнику любых видов;</li>
-                <li>легковоспламеняющиеся жидкости;</li>
-                <li>алкогольные напитки и продукты питания</li>
-                <li>крупногабаритные предметы, мешающие размещению гостей.</li>
-              </ul>
-              
-              <div class="rules-divider">⸻</div>
-              
-              <h3 class="rules-subtitle">Дети</h3>
-              <ul class="rules-list">
-                <li>Дети с 14 до 16 лет допускаются на мероприятие только по наличию отдельного билета</li>
-                <li>Родители или сопровождающие несут полную ответственность за безопасность и поведение детей.</li>
-              </ul>
-              
-              <div class="rules-divider">⸻</div>
-              
-              <h3 class="rules-subtitle">Фото- и видеосъёмка</h3>
-              <ul class="rules-list">
-                <li>Фото- и видеосъёмка на мероприятии разрешена.</li>
-                <li>Покупая билет и посещая мероприятие, вы автоматически соглашаетесь на фото - и видеосъёмку, а также на использование материалов с вашим участием в публикациях организатора и партнёрских проектов (социальные сети, рекламные материалы и др.).</li>
-              </ul>
-              
-              <div class="rules-divider">⸻</div>
-              
-              <h3 class="rules-subtitle">Дополнительные условия</h3>
-              <ul class="rules-list">
-                <li>Уважайте персонал и имущество ресторана.</li>
-                <li>Запрещается самостоятельно перемещать мебель без разрешения администрации.</li>
-                <li>В случае нарушения правил администрация вправе попросить гостя покинуть мероприятие без возврата стоимости билета.</li>
-              </ul>
-              
-              <div class="rules-divider">⸻</div>
-              
-              <p class="rules-footer">Информация о возврате билетов доступна на сайте: www.appticket.ru</p>
-            </div>
+
+    private static final String LIME = "#DBFF07";
+
+    /**
+     * Страница PDF — лист A4 книжной ориентации (210 × 297 мм).
+     * Сам билет остаётся полосой шириной A4 вверху листа, поэтому
+     * диалог печати выбирает книжную бумагу, а не альбомную.
+     */
+    private static final float PAGE_WIDTH_MM = 210f;
+    private static final float PAGE_HEIGHT_MM = 297f;
+    static final float PAGE_WIDTH_PT = PAGE_WIDTH_MM / 25.4f * 72f;
+    static final float PAGE_HEIGHT_PT = PAGE_HEIGHT_MM / 25.4f * 72f;
+
+    private static final String SHORT_RULES = """
+            <table class="rules-cols">
+              <tr>
+                <td>
+                  <h3>Билеты</h3>
+                  <ul>
+                    <li>Билет на одно лицо. Покажите QR-код или распечатку на входе.</li>
+                    <li>Не копируйте, не перепродавайте и не публикуйте фото билета.</li>
+                    <li>Организатор не отвечает за билеты, купленные вне официальных каналов.</li>
+                    <li>Повторно скачать билет можно из письма или у поддержки.</li>
+                  </ul>
+                  <h3>На мероприятии</h3>
+                  <ul>
+                    <li>Занимайте своё место и храните билет до конца вечера.</li>
+                    <li>Соблюдайте правила площадки и нормы этикета.</li>
+                  </ul>
+                  <h3>Нельзя проносить</h3>
+                  <ul>
+                    <li>оружие, пиротехнику и легковоспламеняющиеся жидкости;</li>
+                    <li>алкоголь, еду и крупные предметы.</li>
+                  </ul>
+                </td>
+                <td>
+                  <h3>Дети</h3>
+                  <ul>
+                    <li>С 14 до 16 лет — только с отдельным билетом.</li>
+                    <li>Сопровождающие отвечают за безопасность и поведение детей.</li>
+                  </ul>
+                  <h3>Съёмка</h3>
+                  <ul>
+                    <li>Фото- и видеосъёмка разрешена.</li>
+                    <li>Покупая билет, вы соглашаетесь на съёмку и использование материалов с вашим участием в публикациях организатора.</li>
+                  </ul>
+                  <h3>Дополнительно</h3>
+                  <ul>
+                    <li>Уважайте персонал и имущество. Не передвигайте мебель без разрешения.</li>
+                    <li>При нарушении правил гостя могут попросить уйти без возврата стоимости билета.</li>
+                  </ul>
+                  <p class="rules-footer">Возврат билетов: www.appticket.ru</p>
+                </td>
+              </tr>
+            </table>
             """;
 
-    private static final List<String> FONT_CANDIDATE_PATHS = List.of(
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-            "/Library/Fonts/Arial Unicode.ttf"
-    );
-    private static final String BUNDLED_FONT = "/fonts/DejaVuSans.ttf";
+    private record FontFiles(String regular, String bold) {}
 
-    private static final float PAGE_WIDTH_MM = 210f;  // A4 width
-    private static final float PAGE_HEIGHT_MM = 297f; // A4 height
+    private static final List<FontFiles> FONT_CANDIDATES = List.of(
+            new FontFiles(
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            new FontFiles(
+                    "/System/Library/Fonts/Supplemental/Arial.ttf",
+                    "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+            new FontFiles(
+                    "/Library/Fonts/Arial Unicode.ttf",
+                    "/System/Library/Fonts/Supplemental/Arial Bold.ttf")
+    );
 
     private String cachedFontFaceCss;
+    private String cachedLogoSrc;
     private boolean fontWarningLogged;
 
     public byte[] renderTicket(Ticket ticket, byte[] qrPng) {
@@ -136,7 +131,6 @@ public class TicketPdfService {
         var reservation = ticket.getReservation();
         var concert = reservation.getConcert();
         var seat = ticket.getSeat();
-        boolean simpleMode = concert.isSimpleMode();
 
         String concertTitle = escape(concert.getTitle());
         String buyer = escape(defaultValue(reservation.getBuyerName(), "—"));
@@ -146,9 +140,31 @@ public class TicketPdfService {
         String venue = escape(defaultValue(concert.getVenue(), "—"));
         String price = formatPrice(centsToRubles(seat));
         String qrBase64 = Base64.getEncoder().encodeToString(qrPng);
-        String seatCardContent = buildSeatCardContent(seat, simpleMode, price, ticket.getTicketToken());
+        String ticketNo = ticket.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String identifier = escape(defaultValue(ticket.getTicketToken(), ticketNo));
+        boolean numberedSeat = concert.showsNumberedSeat(seat);
+        String qrPlace = "";
+        if (numberedSeat && seat != null) {
+            if (concert.isTableSeating()) {
+                qrPlace = """
+                        <div class="qr-place">
+                          <div class="place-label">СТОЛ</div>
+                          <div class="value place-num">%d</div>
+                        </div>
+                        """.formatted(seat.getTableNumber());
+            } else {
+                qrPlace = """
+                        <table class="qr-place"><tr>
+                          <td><div class="place-label">СТОЛ</div><div class="value place-num">%d</div></td>
+                          <td><div class="place-label">МЕСТО</div><div class="value place-num">%d</div></td>
+                        </tr></table>
+                        """.formatted(seat.getTableNumber(), seat.getChairNumber());
+            }
+        }
+        String pill = buildPill(seat, numberedSeat, price, identifier);
+        String pageW = String.format(Locale.US, "%.2fpt", PAGE_WIDTH_PT);
+        String pageH = String.format(Locale.US, "%.2fpt", PAGE_HEIGHT_PT);
 
-        String fontCss = fontFaceCss();
         return """
                 <!DOCTYPE html>
                 <html lang="ru">
@@ -157,293 +173,217 @@ public class TicketPdfService {
                   <style>
                     %s
                     @page {
-                      size: A4;
+                      size: %s %s;
                       margin: 0;
-                    }
-                    html, body {
-                      width: 210mm;
-                      height: 297mm;
-                      margin: 0;
-                      padding: 0;
-                      font-family: 'TicketFont', 'Arial', sans-serif;
-                      color: #1a1a1a;
-                      background: #ffffff;
                     }
                     * { box-sizing: border-box; }
-                    
-                    .ticket-container {
-                      width: 100%%;
-                      height: 100%%;
-                      padding: 20mm;
-                      display: flex;
-                      flex-direction: column;
+                    html, body {
+                      margin: 0;
+                      padding: 0;
+                      font-family: 'TicketFont', sans-serif;
+                      color: #111111;
+                      background: #ffffff;
                     }
-                    
-                    /* Header Section */
-                    .header {
-                      border-bottom: 3px solid #18723F;
-                      padding-bottom: 3mm;
-                      margin-bottom: 3mm;
-                    }
-                    .organizer {
-                      font-size: 12pt;
-                      color: #18723F;
-                      font-weight: 600;
-                      text-transform: uppercase;
-                      letter-spacing: 1px;
-                      margin-bottom: 2mm;
-                    }
-                    .concert-title {
-                      font-size: 28pt;
-                      font-weight: 700;
-                      color: #1a1a1a;
-                      line-height: 1.2;
-                      margin: 0 0 1mm 0;
-                    }
-                    .ticket-id {
-                      font-size: 9pt;
-                      color: #666;
-                      margin-top: 1mm;
-                    }
-                    
-                    /* Info Section */
-                    .info-section {
-                      display: grid;
-                      grid-template-columns: 1fr 1fr;
-                      gap: 4mm;
-                      margin-bottom: 4mm;
-                    }
-                    .info-item {
-                      display: flex;
-                      flex-direction: column;
-                    }
-                    .info-label {
-                      font-size: 8pt;
-                      color: #666;
-                      text-transform: uppercase;
-                      letter-spacing: 0.5px;
-                      margin-bottom: 0.5mm;
-                      font-weight: 600;
-                    }
-                    .info-value {
-                      font-size: 12pt;
-                      font-weight: 600;
-                      color: #1a1a1a;
-                    }
-                    .info-value-large {
-                      font-size: 16pt;
-                      font-weight: 700;
-                      color: #18723F;
-                    }
-                    
-                    /* Seat Card */
-                    .seat-card {
-                      background: linear-gradient(135deg, #f0f9f4 0%%, #e8f5e9 100%%);
-                      border: 2px solid #18723F;
-                      border-radius: 6mm;
-                      padding: 4mm;
-                      margin-bottom: 4mm;
-                      display: grid;
-                      grid-template-columns: 1fr 1fr;
-                      gap: 2mm;
-                    }
-                    .seat-item {
-                      display: flex;
-                      flex-direction: column;
-                    }
-                    .seat-label {
-                      font-size: 8pt;
-                      color: #18723F;
-                      text-transform: uppercase;
-                      margin-bottom: 0.5mm;
-                      font-weight: 600;
-                    }
-                    .seat-value {
-                      font-size: 14pt;
-                      font-weight: 700;
-                      color: #1a1a1a;
-                    }
-                    
-                    /* QR Section */
-                    .qr-section {
-                      text-align: center;
-                      margin-bottom: 4mm;
-                      padding: 4mm;
-                      background: #fafafa;
-                      border-radius: 6mm;
-                    }
-                    .qr-section img {
-                      width: 70mm;
-                      height: 70mm;
-                      margin: 0 auto 2mm;
-                      display: block;
-                    }
-                    .qr-note {
-                      font-size: 9pt;
-                      color: #666;
-                      margin-top: 1mm;
-                    }
-                    
-                    /* Rules Section */
-                    .rules-section {
-                      flex: 1;
+                    .sheet {
+                      width: %s;
+                      height: %s;
+                      padding: 6pt;
+                      page-break-inside: avoid;
                       overflow: hidden;
+                    }
+                    .sheet-back {
                       page-break-before: always;
                     }
+                    .card {
+                      border: 6pt solid %s;
+                      border-radius: 16pt;
+                      padding: 8pt 12pt 6pt 12pt;
+                      height: 264pt;
+                    }
+                    .top { width: 100%%; border-collapse: collapse; }
+                    .top td { vertical-align: top; padding: 0; }
+                    .brand-logo { width: 108pt; height: 67pt; }
+                    .title {
+                      font-size: 15pt;
+                      font-weight: bold;
+                      line-height: 1.05;
+                      margin: 2pt 8pt 0 0;
+                      color: #111111;
+                    }
+                    .ticket-no {
+                      font-size: 8.5pt;
+                      color: #666666;
+                      margin-top: 3pt;
+                    }
+                    .qr-cell { width: 150pt; text-align: center; vertical-align: top; }
+                    .qr-cell img { width: 96pt; height: 96pt; }
+                    .qr-place { width: 100%%; margin-top: 3pt; border-collapse: collapse; text-align: center; }
+                    .qr-place td { width: 50%%; text-align: center; padding: 0 2pt; vertical-align: top; }
+                    .place-label {
+                      font-size: 6.2pt;
+                      font-weight: bold;
+                      letter-spacing: 0.3pt;
+                      color: #8d8d8d;
+                      line-height: 1.1;
+                    }
+                    .place-num { font-size: 14pt; line-height: 1.05; }
+                    .qr-hint {
+                      font-size: 6.2pt;
+                      line-height: 1.2;
+                      color: #444444;
+                      margin-top: 1pt;
+                    }
+                    .meta {
+                      width: 68%%;
+                      border-collapse: collapse;
+                      margin-top: -34pt;
+                    }
+                    .meta td { padding: 0 0 1.5pt 0; }
+                    .label {
+                      font-size: 6.6pt;
+                      font-weight: bold;
+                      letter-spacing: 1.15pt;
+                      color: #8d8d8d;
+                      line-height: 1.1;
+                    }
+                    .value {
+                      font-size: 11pt;
+                      font-weight: bold;
+                      line-height: 1.15;
+                      color: #111111;
+                    }
+                    .pill {
+                      margin-top: 36pt;
+                      background: %s;
+                      border-radius: 12pt;
+                      padding: 5pt 10pt 4pt 10pt;
+                    }
+                    .pill table { width: 100%%; border-collapse: collapse; }
+                    .pill td { padding: 0 8pt 0 0; vertical-align: middle; white-space: nowrap; }
+                    .pill td.token { padding-right: 0; }
+                    .pk {
+                      font-size: 6.4pt;
+                      font-weight: bold;
+                      letter-spacing: 0.45pt;
+                      color: #111111;
+                    }
+                    .pv {
+                      font-size: 10.5pt;
+                      font-weight: bold;
+                      color: #111111;
+                    }
+                    .pv-token { font-size: 6.8pt; letter-spacing: 0; white-space: nowrap; }
                     .rules-title {
-                      font-size: 14pt;
-                      font-weight: 700;
-                      color: #18723F;
-                      text-transform: uppercase;
-                      letter-spacing: 1px;
-                      margin-bottom: 2mm;
-                      border-bottom: 2px solid #18723F;
-                      padding-bottom: 1mm;
+                      font-size: 13pt;
+                      font-weight: bold;
+                      margin: 0 0 6pt 0;
+                      letter-spacing: 0.4pt;
                     }
-                    .rules-content {
-                      font-size: 7pt;
-                      line-height: 1.3;
-                      color: #333;
+                    .rules-cols { width: 100%%; border-collapse: collapse; }
+                    .rules-cols td {
+                      width: 50%%;
+                      vertical-align: top;
+                      padding: 0 10pt 0 0;
+                      font-size: 7.15pt;
+                      line-height: 1.28;
+                      color: #222222;
                     }
-                    .rules-intro {
-                      font-weight: 600;
-                      margin-bottom: 1mm;
-                    }
-                    .rules-divider {
-                      text-align: center;
-                      color: #999;
-                      margin: 1mm 0;
-                      font-size: 10pt;
-                    }
-                    .rules-subtitle {
+                    .rules-cols h3 {
                       font-size: 8pt;
-                      font-weight: 700;
-                      color: #18723F;
-                      margin: 1mm 0 0.5mm 0;
-                      text-transform: uppercase;
+                      font-weight: bold;
+                      margin: 4pt 0 1pt 0;
+                      color: #111111;
                     }
-                    .rules-list {
-                      margin: 0 0 1mm 0;
-                      padding-left: 4mm;
-                    }
-                    .rules-list li {
-                      margin-bottom: 0.5mm;
-                    }
+                    .rules-cols ul { margin: 0; padding-left: 11pt; }
+                    .rules-cols li { margin: 0 0 1pt 0; }
                     .rules-footer {
-                      font-weight: 600;
-                      color: #18723F;
-                      margin-top: 1mm;
-                      text-align: center;
-                      font-size: 7pt;
+                      margin: 6pt 0 0 0;
+                      font-size: 7.4pt;
+                      font-weight: bold;
                     }
                   </style>
                 </head>
                 <body>
-                  <div class="ticket-container">
-                    <!-- Header -->
-                    <div class="header">
-                      <div class="organizer">%s</div>
-                      <h1 class="concert-title">%s</h1>
-                      <div class="ticket-id">Билет № %s</div>
+                  <div class="sheet">
+                    <div class="card">
+                      <table class="top">
+                        <tr>
+                          <td>
+                            <img class="brand-logo" src="%s" alt="App ticket"/>
+                            <div class="title">%s</div>
+                            <div class="ticket-no">Билет № %s</div>
+                          </td>
+                          <td class="qr-cell">
+                            <img src="data:image/png;base64,%s" alt="QR"/>
+                            %s
+                            <div class="qr-hint">Покажите QR-код или распечатанный билет на входе</div>
+                          </td>
+                        </tr>
+                      </table>
+                      <table class="meta">
+                        <tr><td><div class="label">КЛИЕНТ</div><div class="value">%s</div></td></tr>
+                        <tr><td><div class="label">ДАТА И ВРЕМЯ</div><div class="value">%s</div></td></tr>
+                        <tr><td><div class="label">ПЛОЩАДКА</div><div class="value">%s</div></td></tr>
+                        <tr><td><div class="label">ОРГАНИЗАТОР</div><div class="value">%s</div></td></tr>
+                      </table>
+                      %s
                     </div>
-                    
-                    <!-- Info Section -->
-                    <div class="info-section">
-                      <div class="info-item">
-                        <span class="info-label">Клиент</span>
-                        <span class="info-value">%s</span>
-                      </div>
-                      <div class="info-item">
-                        <span class="info-label">Дата и время</span>
-                        <span class="info-value">%s</span>
-                      </div>
-                      <div class="info-item">
-                        <span class="info-label">Площадка</span>
-                        <span class="info-value">%s</span>
-                      </div>
-                      <div class="info-item">
-                        <span class="info-label">Организатор</span>
-                        <span class="info-value">%s</span>
-                      </div>
-                    </div>
-                    
-                    <!-- Seat Card -->
-                    <div class="seat-card">
-                    %s
-                    </div>
-                    
-                    <!-- QR Code Section -->
-                    <div class="qr-section">
-                      <img src="data:image/png;base64,%s" alt="QR код" />
-                      <p class="qr-note">Покажите QR-код или распечатанный билет на входе</p>
-                    </div>
-                    
-                    <!-- Rules Section -->
-                    <div class="rules-section">
-                      <h2 class="rules-title">Правила посещения мероприятия</h2>
+                  </div>
+                  <div class="sheet sheet-back">
+                    <div class="card">
+                      <div class="rules-title">Правила посещения мероприятия</div>
                       %s
                     </div>
                   </div>
                 </body>
                 </html>
                 """.formatted(
-                fontCss,
-                ORGANIZER_NAME,
+                fontFaceCss(),
+                pageW,
+                pageH,
+                pageW,
+                pageH,
+                LIME,
+                LIME,
+                logoSrc(),
                 concertTitle,
-                ticket.getId().toString().substring(0, 8).toUpperCase(),
+                ticketNo,
+                qrBase64,
+                qrPlace,
                 buyer,
                 dateTime,
                 venue,
-                ORGANIZER_NAME,
-                seatCardContent,
-                qrBase64,
-                FULL_RULES
+                escape(organizerName(concert)),
+                pill,
+                SHORT_RULES
         );
     }
 
-    private String buildSeatCardContent(Seat seat, boolean simpleMode, String price, String ticketToken) {
-        String tokenHtml = "<span class=\"seat-value\" style=\"font-size: 10pt; word-break: break-all;\">"
-                + escape(ticketToken) + "</span>";
-        String priceHtml = "<span class=\"seat-value\">" + price + "</span>";
-
-        if (simpleMode && seat != null && seat.getCategory() != null) {
-            String categoryName = escape(seat.getCategory().getName());
-            return """
-                      <div class="seat-item" style="grid-column: 1 / -1;">
-                        <span class="seat-label">Категория</span>
-                        <span class="seat-value">%s</span>
-                      </div>
-                      <div class="seat-item">
-                        <span class="seat-label">Стоимость</span>
-                        %s
-                      </div>
-                      <div class="seat-item">
-                        <span class="seat-label">Идентификатор</span>
-                        %s
-                      </div>
-                    """.formatted(categoryName, priceHtml, tokenHtml);
+    private String buildPill(Seat seat, boolean numberedSeat, String price, String identifier) {
+        String token = "<td class=\"token\"><span class=\"pk\">ИДЕНТИФИКАТОР</span> "
+                + "<span class=\"pv pv-token\">" + identifier + "</span></td>";
+        String priceCell = "<td><span class=\"pk\">СТОИМОСТЬ</span> <span class=\"pv\">" + price + "</span></td>";
+        String cells;
+        if (!numberedSeat && seat != null && seat.getCategory() != null) {
+            cells = "<td><span class=\"pk\">КАТЕГОРИЯ</span> <span class=\"pv\">"
+                    + escape(seat.getCategory().getName()) + "</span></td>" + priceCell + token;
+        } else {
+            cells = priceCell + token;
         }
+        return "<div class=\"pill\"><table><tr>" + cells + "</tr></table></div>";
+    }
 
-        int tableNum = seat != null ? seat.getTableNumber() : 0;
-        int chairNum = seat != null ? seat.getChairNumber() : 0;
-        return """
-                      <div class="seat-item">
-                        <span class="seat-label">Стол</span>
-                        <span class="seat-value">%d</span>
-                      </div>
-                      <div class="seat-item">
-                        <span class="seat-label">Место</span>
-                        <span class="seat-value">%d</span>
-                      </div>
-                      <div class="seat-item">
-                        <span class="seat-label">Стоимость</span>
-                        %s
-                      </div>
-                      <div class="seat-item">
-                        <span class="seat-label">Идентификатор</span>
-                        %s
-                      </div>
-                    """.formatted(tableNum, chairNum, priceHtml, tokenHtml);
+    private String organizerName(com.surnekev.ticketing.domain.Concert concert) {
+        try {
+            if (concert.getOrganizer() != null
+                    && concert.getOrganizer().getName() != null
+                    && !concert.getOrganizer().getName().isBlank()) {
+                return concert.getOrganizer().getName();
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Organizer name is not available for concert {}: {}", concert.getId(), ex.getMessage());
+        }
+        return "—";
     }
 
     private double centsToRubles(Seat seat) {
@@ -469,16 +409,44 @@ public class TicketPdfService {
     }
 
     private String formatPrice(double rubles) {
-        java.text.NumberFormat formatter = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.forLanguageTag("ru-RU"));
-        return formatter.format(rubles);
+        DecimalFormatSymbols symbols = DecimalFormatSymbols.getInstance(Locale.forLanguageTag("ru-RU"));
+        symbols.setGroupingSeparator('\u00a0');
+        symbols.setDecimalSeparator(',');
+        DecimalFormat format = new DecimalFormat("#,##0.00", symbols);
+        return escape(format.format(rubles)) + "\u00a0&#8381;";
     }
 
     private String fontFaceCss() {
         if (cachedFontFaceCss != null) {
             return cachedFontFaceCss;
         }
-        byte[] fontBytes = loadFontBytes();
-        if (fontBytes == null) {
+        byte[] regular = readResource("/fonts/DejaVuSans.ttf");
+        byte[] bold = readResource("/fonts/DejaVuSans-Bold.ttf");
+        if (regular != null) {
+            if (bold == null) {
+                bold = regular;
+            }
+            log.info("Embedding bundled DejaVu fonts for ticket PDF");
+        }
+        for (FontFiles candidate : FONT_CANDIDATES) {
+            if (regular != null) {
+                break;
+            }
+            Path regularPath = Path.of(candidate.regular());
+            Path boldPath = Path.of(candidate.bold());
+            if (!Files.exists(regularPath)) {
+                continue;
+            }
+            try {
+                regular = Files.readAllBytes(regularPath);
+                bold = Files.exists(boldPath) ? Files.readAllBytes(boldPath) : regular;
+                log.info("Embedding PDF fonts from {} and {}", candidate.regular(), candidate.bold());
+                break;
+            } catch (IOException e) {
+                log.warn("Unable to read font {}: {}", candidate.regular(), e.getMessage());
+            }
+        }
+        if (regular == null) {
             if (!fontWarningLogged) {
                 log.warn("Cyrillic-capable font not found. PDF may show placeholders for Russian text.");
                 fontWarningLogged = true;
@@ -486,38 +454,51 @@ public class TicketPdfService {
             cachedFontFaceCss = "";
             return cachedFontFaceCss;
         }
-        String base64 = Base64.getEncoder().encodeToString(fontBytes);
+        if (bold == null) {
+            bold = regular;
+        }
         cachedFontFaceCss = """
                 @font-face {
                   font-family: 'TicketFont';
                   src: url('data:font/ttf;base64,%s') format('truetype');
-                  font-weight: normal;
+                  font-weight: 400;
                   font-style: normal;
                 }
-                """.formatted(base64);
+                @font-face {
+                  font-family: 'TicketFont';
+                  src: url('data:font/ttf;base64,%s') format('truetype');
+                  font-weight: 700;
+                  font-style: normal;
+                }
+                """.formatted(
+                Base64.getEncoder().encodeToString(regular),
+                Base64.getEncoder().encodeToString(bold)
+        );
         return cachedFontFaceCss;
     }
 
-    private byte[] loadFontBytes() {
-        for (String candidate : FONT_CANDIDATE_PATHS) {
-            Path path = Path.of(candidate);
-            if (Files.exists(path)) {
-                try {
-                    log.info("Embedding font for PDF from {}", candidate);
-                    return Files.readAllBytes(path);
-                } catch (IOException e) {
-                    log.warn("Unable to read font {}: {}", candidate, e.getMessage());
-                }
-            }
+    private String logoSrc() {
+        if (cachedLogoSrc != null) {
+            return cachedLogoSrc;
         }
-        try (var resource = TicketPdfService.class.getResourceAsStream(BUNDLED_FONT)) {
-            if (resource != null) {
-                log.info("Embedding bundled font resource {}", BUNDLED_FONT);
-                return resource.readAllBytes();
+        byte[] bytes = readResource("/ticket/logo.png");
+        if (bytes == null) {
+            cachedLogoSrc = "";
+            return cachedLogoSrc;
+        }
+        cachedLogoSrc = "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
+        return cachedLogoSrc;
+    }
+
+    private byte[] readResource(String name) {
+        try (var resource = TicketPdfService.class.getResourceAsStream(name)) {
+            if (resource == null) {
+                return null;
             }
+            return resource.readAllBytes();
         } catch (IOException e) {
-            log.warn("Unable to read bundled font {}: {}", BUNDLED_FONT, e.getMessage());
+            log.warn("Unable to read font resource {}: {}", name, e.getMessage());
+            return null;
         }
-        return null;
     }
 }

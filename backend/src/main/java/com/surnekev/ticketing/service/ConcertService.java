@@ -12,6 +12,7 @@ import com.surnekev.ticketing.dto.SeatDto;
 import com.surnekev.ticketing.dto.UpdateConcertRequest;
 import com.surnekev.ticketing.mapper.SeatMapper;
 import com.surnekev.ticketing.repository.ConcertRepository;
+import com.surnekev.ticketing.repository.OrganizerRepository;
 import com.surnekev.ticketing.repository.SeatRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,9 @@ import java.util.stream.Collectors;
 public class ConcertService {
 
     private final ConcertRepository concertRepository;
+    private final OrganizerRepository organizerRepository;
     private final SeatRepository seatRepository;
+    private final ConcertAccess concertAccess;
     private final SeatMapper seatMapper;
     private final SeatHoldService seatHoldService;
 
@@ -51,6 +54,20 @@ public class ConcertService {
         return concertRepository.findAll().stream()
                 .map(this::toDto)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public void assertManaged(Long id) {
+        concertAccess.assertCanManage(id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ConcertDto> getManagedConcerts() {
+        Long organizerId = concertAccess.scopedOrganizerId();
+        List<Concert> concerts = organizerId == null
+                ? concertRepository.findAll()
+                : concertRepository.findByOrganizerIdOrderByConcertDateDesc(organizerId);
+        return concerts.stream().map(this::toDto).collect(Collectors.toList());
     }
 
     @Transactional
@@ -81,12 +98,18 @@ public class ConcertService {
                 .createdAt(Instant.now())
                 .build();
 
+        Long organizerId = concertAccess.scopedOrganizerId();
+        if (organizerId != null) {
+            concert.setOrganizer(organizerRepository.getReferenceById(organizerId));
+        }
+
         concert = concertRepository.save(concert);
         return toDto(concert);
     }
 
     @Transactional
     public ConcertDto updateConcert(Long id, UpdateConcertRequest request) {
+        concertAccess.assertCanManage(id);
         Concert concert = concertRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
 
@@ -121,6 +144,7 @@ public class ConcertService {
 
     @Transactional
     public void deleteConcert(Long id) {
+        concertAccess.assertCanManage(id);
         Concert concert = concertRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
         concertRepository.delete(concert);

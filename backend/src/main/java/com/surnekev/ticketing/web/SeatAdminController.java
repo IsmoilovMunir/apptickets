@@ -6,10 +6,12 @@ import com.surnekev.ticketing.dto.BulkCreateSeatsRequest;
 import com.surnekev.ticketing.dto.CreateSeatCategoryRequest;
 import com.surnekev.ticketing.dto.SeatCategoryDto;
 import com.surnekev.ticketing.dto.SeatCategoryUpdateRequest;
+import com.surnekev.ticketing.dto.RestaurantTablesRequest;
 import com.surnekev.ticketing.dto.SeatPriceOverrideRequest;
 import com.surnekev.ticketing.dto.SeatTableAssignmentDto;
 import com.surnekev.ticketing.dto.SimpleCreateSeatsRequest;
 import com.surnekev.ticketing.service.SeatAdminService;
+import com.surnekev.ticketing.service.SeatAdminService.RestaurantTablesCreated;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -30,7 +32,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/seat-config")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','ORGANIZER')")
 public class SeatAdminController {
 
     private final SeatAdminService seatAdminService;
@@ -82,6 +84,12 @@ public class SeatAdminController {
         return ResponseEntity.ok(
                 Map.of("created", createdCount, "message", "Seats created successfully")
         );
+    }
+
+    @PostMapping("/seats/restaurant-tables")
+    public RestaurantTablesCreated addRestaurantTables(
+            @RequestBody @Valid RestaurantTablesRequest request) {
+        return seatAdminService.addRestaurantTables(request);
     }
 
     @PostMapping("/seats/add-category")

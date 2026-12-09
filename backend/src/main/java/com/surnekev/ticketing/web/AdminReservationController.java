@@ -2,6 +2,7 @@ package com.surnekev.ticketing.web;
 
 import com.surnekev.ticketing.dto.CancelReservationRequest;
 import com.surnekev.ticketing.dto.ReservationResponse;
+import com.surnekev.ticketing.service.ConcertAccess;
 import com.surnekev.ticketing.service.ReservationService;
 import com.surnekev.ticketing.service.TicketService;
 import jakarta.validation.Valid;
@@ -24,10 +25,12 @@ public class AdminReservationController {
 
     private final ReservationService reservationService;
     private final TicketService ticketService;
+    private final ConcertAccess concertAccess;
 
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','ORGANIZER')")
     @PostMapping("/{id}/confirm")
     public ReservationResponse confirm(@PathVariable UUID id, Authentication authentication) {
+        concertAccess.assertCanManageReservationOrTicket(id);
         try {
             return reservationService.confirmReservation(id, authentication.getName());
         } catch (IllegalArgumentException ex) {
@@ -40,9 +43,10 @@ public class AdminReservationController {
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','ORGANIZER')")
     public ReservationResponse cancel(@PathVariable UUID id,
                                       @RequestBody @Valid CancelReservationRequest request) {
+        concertAccess.assertCanManageReservationOrTicket(id);
         try {
             return reservationService.cancelReservation(id, request, false);
         } catch (IllegalArgumentException ex) {

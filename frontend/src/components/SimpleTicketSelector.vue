@@ -286,7 +286,11 @@ const submitReservation = async () => {
       buyerEmail: contact.value.email.trim()
     });
 
-    successMessage.value = `Бронь #${res.reservationId} создана. В скором времени с вами свяжется менеджер.`;
+    const tables = [...new Set(
+      (res.seats ?? []).filter((seat) => seat.tableNumber > 0).map((seat) => seat.tableNumber)
+    )].sort((a, b) => a - b);
+    const placeText = tables.length > 0 ? ` Стол: ${tables.join(', ')}.` : '';
+    successMessage.value = `Бронь #${res.reservationId} создана.${placeText} В скором времени с вами свяжется менеджер.`;
     
     // Сброс формы после успеха
     setTimeout(() => {

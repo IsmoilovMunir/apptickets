@@ -35,7 +35,7 @@
             <div v-if="error.includes('403') || error.includes('Доступ запрещен')" class="mt-2">
               <small>
                 <strong>Решение:</strong> Войдите под учетной записью с ролью <strong>ADMIN</strong> или <strong>MANAGER</strong>.
-                Роль <strong>CHECKIN</strong> не имеет доступа к управлению концертами.
+                Роль <strong>CHECKIN</strong> не имеет доступа к управлению мероприятиями. Организатор видит только свои.
               </small>
             </div>
           </div>
@@ -207,7 +207,7 @@
                     v-model="concertForm.simpleMode"
                   />
                   <label class="form-check-label" for="simpleModeCheck">
-                    <strong>Простой режим</strong> — без схемы зала, только выбор категории и количества билетов (танцпол, сидячие места и т.д.)
+                    <strong>Простой режим</strong> — без схемы зала. Билеты продаются по категории и количеству. Для ресторана столы и стулья задаются галочкой в управлении местами.
                   </label>
                 </div>
               </div>
@@ -412,14 +412,16 @@
                   <table class="table table-sm mb-0">
                     <thead class="table-light">
                       <tr>
-                        <th style="width: 60px;">№</th>
+                        <th style="width: 160px;">Место</th>
                         <th>Статус</th>
                         <th style="width: 100px;">Действия</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr v-for="seat in group.seats" :key="seat.id">
-                        <td>{{ seat.chairNumber }}</td>
+                        <td>
+                          {{ seat.tableNumber > 0 ? `Стол ${seat.tableNumber}, место ${seat.chairNumber}` : `№${seat.chairNumber}` }}
+                        </td>
                         <td>
                           <span class="badge"
                                 :class="{
@@ -469,8 +471,48 @@
           <form v-if="selectedConcertForSeats?.simpleMode && seatCategories.length > 0" @submit.prevent="createSimpleSeats" class="mb-4">
             <div class="alert alert-info small mb-3">
               <i class="bi bi-info-circle me-1"></i>
-              В простом режиме пользователь выбирает только категорию и количество билетов (без схемы зала).
-              Добавьте категории и укажите количество мест для каждой.
+              Покупатель выбирает категорию и количество. Галочка «Столы и стулья» нумерует билеты:
+              стол 1 место 1, стол 1 место 2 и дальше по кругу, пока стулья стола не кончатся.
+            </div>
+
+            <div class="form-check mb-3">
+              <input
+                id="restaurantTablesCheck"
+                v-model="restaurantTables"
+                type="checkbox"
+                class="form-check-input"
+              />
+              <label class="form-check-label" for="restaurantTablesCheck">
+                <strong>Столы и стулья</strong> — укажите, сколько столов и сколько стульев за каждым.
+                Нумерация пойдёт подряд: стол 1 место 1, потом следующий стул, и новый стол, когда стулья кончатся.
+              </label>
+            </div>
+
+            <div v-if="restaurantTables" class="row g-3 mb-3">
+              <div class="col-sm-6">
+                <label class="form-label" for="bulkTablesCount">Количество столов</label>
+                <input
+                  id="bulkTablesCount"
+                  v-model.number="bulkTablesCount"
+                  type="number"
+                  class="form-control"
+                  min="1"
+                  max="300"
+                  placeholder="Например, 50"
+                />
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label" for="bulkChairsPerTable">Стульев за каждым столом</label>
+                <input
+                  id="bulkChairsPerTable"
+                  v-model.number="bulkChairsPerTable"
+                  type="number"
+                  class="form-control"
+                  min="1"
+                  max="30"
+                  placeholder="Например, 11"
+                />
+              </div>
             </div>
 
             <!-- Добавить категорию -->
@@ -516,7 +558,7 @@
                   <tr>
                     <th>Категория</th>
                     <th>Цена</th>
-                    <th>Количество мест</th>
+                    <th v-if="!restaurantTables">Количество мест</th>
                     <th style="width: 80px;">Действия</th>
                   </tr>
                 </thead>
@@ -524,7 +566,7 @@
                   <tr v-for="item in simpleSeatsSelection" :key="item.categoryId">
                     <td>{{ item.categoryName }}</td>
                     <td>{{ formatPrice(item.priceCents) }}</td>
-                    <td>
+                    <td v-if="!restaurantTables">
                       <input
                         type="number"
                         v-model.number="item.quantity"
@@ -548,6 +590,10 @@
                 </tbody>
               </table>
             </div>
+
+            <p v-if="restaurantTables && restaurantBatchSummary" class="small text-body-secondary mb-3">
+              {{ restaurantBatchSummary }}
+            </p>
 
             <button type="submit" class="btn btn-success" :disabled="creatingSeats || !hasSimpleSeatsSelection">
               <span v-if="creatingSeats" class="spinner-border spinner-border-sm me-2"></span>
@@ -662,14 +708,40 @@
                   </tbody>
                 </table>
               </div>
-              <button 
-                type="button" 
-                class="btn btn-sm btn-outline-primary mt-2" 
-                @click="seatsForm.tables.push({ tableNumber: seatsForm.tables.length + 1, chairsCount: 6 })"
-              >
-                <i class="bi bi-plus-lg me-1"></i>
-                Добавить стол
-              </button>
+              <div class="d-flex flex-wrap align-items-end gap-2 mt-2">
+                <div>
+                  <label class="form-label small mb-1">Сколько столов</label>
+                  <input
+                    v-model.number="bulkTablesCount"
+                    type="number"
+                    class="form-control form-control-sm"
+                    min="1"
+                    max="300"
+                    placeholder="50"
+                    style="width: 120px;"
+                  />
+                </div>
+                <div>
+                  <label class="form-label small mb-1">Стульев за столом</label>
+                  <input
+                    v-model.number="bulkChairsPerTable"
+                    type="number"
+                    class="form-control form-control-sm"
+                    min="1"
+                    max="30"
+                    placeholder="11"
+                    style="width: 140px;"
+                  />
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-primary"
+                  @click="addTablesInBulk"
+                >
+                  <i class="bi bi-plus-lg me-1"></i>
+                  Добавить пачкой
+                </button>
+              </div>
             </div>
             <div class="d-flex gap-2">
               <button type="submit" class="btn btn-success" :disabled="creatingSeats">
@@ -766,7 +838,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { fetchAllConcerts, createConcert, updateConcert, deleteConcert, uploadPoster, uploadScheme, bulkCreateSeats, addCategorySeats, fetchSeatCategories, fetchSeats, deleteSeat } from '../services/api';
+import { fetchAllConcerts, createConcert, updateConcert, deleteConcert, uploadPoster, uploadScheme, bulkCreateSeats, addCategorySeats, addRestaurantTables, fetchSeatCategories, fetchSeats, deleteSeat } from '../services/api';
 import type { Concert, CreateConcertRequest, UpdateConcertRequest, SeatCategorySummary, BulkCreateSeatsRequest, Seat } from '../types';
 import SchemeEditor from '../components/SchemeEditor.vue';
 
@@ -847,6 +919,9 @@ const seatsGroupedByCategory = computed<SeatGroup[]>(() => {
     if (seat.status === 'AVAILABLE') groups[key].available++;
     if (seat.status === 'SOLD') groups[key].sold++;
   }
+  for (const group of Object.values(groups)) {
+    group.seats.sort((a, b) => a.tableNumber - b.tableNumber || a.chairNumber - b.chairNumber);
+  }
   return Object.values(groups).sort((a, b) => a.categoryName.localeCompare(b.categoryName));
 });
 
@@ -894,12 +969,37 @@ const deleteCategory = async (categoryName: string) => {
   }
 };
 const categoryToAdd = ref<number | ''>('');
+const restaurantTables = ref(true);
+const bulkTablesCount = ref<number | null>(null);
+const bulkChairsPerTable = ref<number | null>(null);
 const simpleSeatsSelection = ref<Array<{
   categoryId: number;
   categoryName: string;
   priceCents: number;
   quantity: number;
+  tablesCount: number;
+  chairsPerTable: number;
 }>>([]);
+
+const nextRestaurantTable = computed(() => {
+  const max = existingSeats.value.reduce(
+    (highest, seat) => (seat.tableNumber > highest ? seat.tableNumber : highest),
+    0
+  );
+  return max + 1;
+});
+
+const restaurantBatchSummary = computed(() => {
+  const tables = bulkTablesCount.value || 0;
+  const chairs = bulkChairsPerTable.value || 0;
+  const categories = simpleSeatsSelection.value.length;
+  if (tables < 1 || chairs < 1 || categories < 1) return '';
+  const totalTables = tables * categories;
+  const seats = totalTables * chairs;
+  const first = nextRestaurantTable.value;
+  const last = first + totalTables - 1;
+  return `Будет добавлено ${totalTables} столов, ${seats} мест: стол ${first} место 1 … стол ${last} место ${chairs}. Каждые ${chairs} билетов переходят на следующий стол.`;
+});
 
 const availableCategoriesToAdd = computed(() =>
   seatCategories.value.filter(
@@ -908,7 +1008,11 @@ const availableCategoriesToAdd = computed(() =>
 );
 
 const hasSimpleSeatsSelection = computed(() =>
-  simpleSeatsSelection.value.some((item) => item.quantity > 0)
+  restaurantTables.value
+    ? (bulkTablesCount.value ?? 0) > 0
+      && (bulkChairsPerTable.value ?? 0) > 0
+      && simpleSeatsSelection.value.length > 0
+    : simpleSeatsSelection.value.some((item) => item.quantity > 0)
 );
 
 const addSimpleCategory = () => {
@@ -921,7 +1025,9 @@ const addSimpleCategory = () => {
         categoryId: cat.id,
         categoryName: cat.name,
         priceCents: cat.priceCents ?? 0,
-        quantity: 0
+        quantity: 0,
+        tablesCount: bulkTablesCount.value || 0,
+        chairsPerTable: bulkChairsPerTable.value || 0
       }
     ];
     categoryToAdd.value = '';
@@ -1269,6 +1375,9 @@ const openCreateSeatsForm = async (concert: Concert) => {
   deletingCategory.value = null;
   expandedCategories.value = {};
   categoryToAdd.value = '';
+  restaurantTables.value = true;
+  bulkTablesCount.value = null;
+  bulkChairsPerTable.value = null;
   simpleSeatsSelection.value = [];
   seatsForm.value = {
     concertId: concert.id,
@@ -1286,6 +1395,27 @@ const openCreateSeatsForm = async (concert: Concert) => {
   }
 };
 
+const addTablesInBulk = () => {
+  const tables = bulkTablesCount.value || 0;
+  const chairs = bulkChairsPerTable.value || 0;
+  if (tables < 1 || chairs < 1) {
+    createSeatsError.value = 'Введите количество столов и стульев';
+    return;
+  }
+  createSeatsError.value = '';
+  const untouchedDefault =
+    seatsForm.value.tables.length === 1
+    && seatsForm.value.tables[0].tableNumber === 1
+    && seatsForm.value.tables[0].chairsCount === 6;
+  if (untouchedDefault) {
+    seatsForm.value.tables = [];
+  }
+  const start = seatsForm.value.tables.reduce((max, table) => Math.max(max, table.tableNumber || 0), 0) + 1;
+  for (let offset = 0; offset < tables; offset += 1) {
+    seatsForm.value.tables.push({ tableNumber: start + offset, chairsCount: chairs });
+  }
+};
+
 const cancelCreateSeats = () => {
   showCreateSeatsForm.value = false;
   selectedConcertForSeats.value = null;
@@ -1295,6 +1425,50 @@ const cancelCreateSeats = () => {
 };
 
 const createSimpleSeats = async () => {
+  const concertId = selectedConcertForSeats.value!.id;
+
+  if (restaurantTables.value) {
+    const tablesCount = bulkTablesCount.value || 0;
+    const chairsPerTable = bulkChairsPerTable.value || 0;
+    const rows = simpleSeatsSelection.value;
+    if (rows.length === 0 || tablesCount < 1 || chairsPerTable < 1) {
+      createSeatsError.value = 'Введите количество столов и стульев и добавьте категорию';
+      return;
+    }
+    creatingSeats.value = true;
+    createSeatsError.value = '';
+    try {
+      let totalCreated = 0;
+      let firstTable = 0;
+      let lastTable = 0;
+      let chairs = 0;
+      for (const row of rows) {
+        const result = await addRestaurantTables({
+          concertId,
+          categoryId: row.categoryId,
+          tablesCount,
+          chairsPerTable
+        });
+        totalCreated += result.created;
+        if (firstTable === 0) firstTable = result.firstTable;
+        lastTable = result.lastTable;
+        chairs = result.chairsPerTable;
+      }
+      successMessage.value = `Добавлено ${totalCreated} мест: стол ${firstTable} место 1 … стол ${lastTable} место ${chairs}`;
+      await loadExistingSeats(concertId);
+      simpleSeatsSelection.value = [];
+      setTimeout(() => {
+        successMessage.value = '';
+      }, 5000);
+    } catch (err: any) {
+      console.error('Error creating restaurant tables:', err);
+      createSeatsError.value = err.response?.data?.error || err.response?.data?.message || err.message || 'Не удалось создать столы';
+    } finally {
+      creatingSeats.value = false;
+    }
+    return;
+  }
+
   const categories = simpleSeatsSelection.value
     .filter((item) => item.quantity > 0)
     .map((item) => ({
@@ -1315,7 +1489,7 @@ const createSimpleSeats = async () => {
     // Add each category separately without removing existing seats
     for (const cat of categories) {
       const result = await addCategorySeats({
-        concertId: selectedConcertForSeats.value!.id,
+        concertId,
         categoryId: cat.categoryId,
         quantity: cat.quantity
       });

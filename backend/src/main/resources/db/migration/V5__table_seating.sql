@@ -1,0 +1,2 @@
+ALTER TABLE concerts
+    ADD COLUMN table_seating BOOLEAN NOT NULL DEFAULT FALSE;

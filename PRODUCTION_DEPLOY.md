@@ -4,7 +4,7 @@
 
 - Docker и Docker Compose
 - Домен (например apptickit.ru), указывающий на IP сервера
-- Порты 80, 443 (для HTTPS), 8080 открыты в firewall
+- Порты 80 и 443 открыты в firewall. Порты 8080, 5432 и 6379 наружу не открывать: база, Redis и backend доступны только с самого сервера
 
 ---
 
@@ -48,9 +48,9 @@ nano .env
 
 | Переменная | Описание |
 |------------|----------|
-| `DB_PASSWORD` | Надёжный пароль PostgreSQL (минимум 16 символов) |
-| `JWT_SECRET` | Случайная строка: `openssl rand -base64 64` |
-| `ADMIN_DEFAULT_PASSWORD` | Пароль первого админа |
+| `DB_PASSWORD` | Свой пароль PostgreSQL, не короче 16 символов |
+| `JWT_SECRET` | Случайная строка не короче 32 символов: `openssl rand -base64 64` |
+| `ADMIN_DEFAULT_PASSWORD` | Пароль первого админа, не короче 12 символов |
 | `TELEGRAM_BOT_TOKEN` | Токен бота @appticketbot |
 | `TELEGRAM_CHAT_ID` | Ваш Chat ID (напишите боту /start) |
 | `MAIL_PASSWORD` | Пароль от почты info@appticket.ru |
@@ -71,10 +71,7 @@ chmod +x deploy-production.sh
 ./deploy-production.sh
 ```
 
-Скрипт:
-- Проверит .env
-- Соберёт и запустит контейнеры
-- Использует `nginx.conf.prod` (HTTP только)
+Скрипт проверит `.env`, соберёт контейнеры и запустит их с `nginx.conf.prod` (сайт по HTTP). База при этом не удаляется.
 
 ---
 
