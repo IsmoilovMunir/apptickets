@@ -21,7 +21,8 @@ public record ConcertDto(
         String salesSchemeUrl,
         Integer minTicketPriceCents,
         boolean simpleMode,
-        String telegramManagerChatIds
+        String telegramManagerChatIds,
+        boolean published
 ) {
 }
 

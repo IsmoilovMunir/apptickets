@@ -46,12 +46,16 @@ public class ConcertService {
     public ConcertDto getConcertBySlug(String slug) {
         Concert concert = concertRepository.findBySlug(slug)
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
+        if (!concert.isPublished()) {
+            throw new IllegalArgumentException("Concert not found");
+        }
         return toDto(concert);
     }
 
     @Transactional(readOnly = true)
     public List<ConcertDto> getAllConcerts() {
         return concertRepository.findAll().stream()
+                .filter(Concert::isPublished)
                 .map(this::toDto)
                 .collect(Collectors.toList());
     }
@@ -137,6 +141,7 @@ public class ConcertService {
         if (request.salesSchemeUrl() != null) concert.setSalesSchemeUrl(request.salesSchemeUrl());
         if (request.simpleMode() != null) concert.setSimpleMode(request.simpleMode());
         if (request.telegramManagerChatIds() != null) concert.setTelegramManagerChatIds(request.telegramManagerChatIds());
+        if (request.published() != null) concert.setPublished(request.published());
 
         concert = concertRepository.save(concert);
         return toDto(concert);
@@ -183,7 +188,8 @@ public class ConcertService {
                 concert.getSalesSchemeUrl(),
                 minPriceCents,
                 concert.isSimpleMode(),
-                concert.getTelegramManagerChatIds()
+                concert.getTelegramManagerChatIds(),
+                concert.isPublished()
         );
     }
 

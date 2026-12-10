@@ -47,6 +47,7 @@ export interface Concert {
   minTicketPriceCents?: number | null;
   simpleMode?: boolean;
   telegramManagerChatIds?: string | null;
+  published?: boolean;
 }
 
 export interface SeatCategoryWithAvailability {
@@ -96,6 +97,7 @@ export interface UpdateConcertRequest {
   salesSchemeUrl?: string | null;
   simpleMode?: boolean;
   telegramManagerChatIds?: string | null;
+  published?: boolean;
 }
 
 export interface ReservationResponse {

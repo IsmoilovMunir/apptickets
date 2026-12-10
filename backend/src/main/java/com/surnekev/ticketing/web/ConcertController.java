@@ -27,7 +27,11 @@ public class ConcertController {
 
     @GetMapping("/{id}")
     public ConcertDto getConcert(@PathVariable Long id) {
-        return concertService.getConcert(id);
+        ConcertDto concert = concertService.getConcert(id);
+        if (!concert.published()) {
+            throw new IllegalArgumentException("Concert not found");
+        }
+        return concert;
     }
 
     @GetMapping("/slug/{slug}")
@@ -37,6 +41,7 @@ public class ConcertController {
 
     @GetMapping("/{id}/seats")
     public List<SeatDto> getSeats(@PathVariable Long id) {
+        requirePublished(id);
         return concertService.listSeats(id);
     }
 
@@ -48,11 +53,13 @@ public class ConcertController {
 
     @GetMapping("/{id}/categories")
     public List<SeatCategoryDto> getCategories(@PathVariable Long id) {
+        requirePublished(id);
         return concertService.listCategories(id);
     }
 
     @GetMapping("/{id}/categories-with-availability")
     public List<SeatCategoryWithAvailabilityDto> getCategoriesWithAvailability(@PathVariable Long id) {
+        requirePublished(id);
         return concertService.listCategoriesWithAvailability(id);
     }
 
@@ -66,6 +73,12 @@ public class ConcertController {
     public List<SeatCategoryWithAvailabilityDto> getCategoriesWithAvailabilityBySlug(@PathVariable String slug) {
         ConcertDto concert = concertService.getConcertBySlug(slug);
         return concertService.listCategoriesWithAvailability(concert.id());
+    }
+
+    private void requirePublished(Long id) {
+        if (!concertService.getConcert(id).published()) {
+            throw new IllegalArgumentException("Concert not found");
+        }
     }
 }
 

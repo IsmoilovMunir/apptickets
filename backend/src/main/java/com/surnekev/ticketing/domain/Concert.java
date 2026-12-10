@@ -85,6 +85,11 @@ public class Concert {
     @Builder.Default
     private boolean tableSeating = false;
 
+    /** false — мероприятие скрыто с сайта, билеты и история остаются. */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean published = true;
+
     public boolean showsNumberedSeat(Seat seat) {
         if (seat == null) {
             return false;

@@ -19,6 +19,7 @@ public record UpdateConcertRequest(
     String posterUrl,
     String salesSchemeUrl,
     Boolean simpleMode,
-    String telegramManagerChatIds
+    String telegramManagerChatIds,
+    Boolean published
 ) {
 }

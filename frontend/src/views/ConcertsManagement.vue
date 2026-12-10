@@ -797,6 +797,7 @@
                     <div class="fw-semibold">{{ concert.title }}</div>
                     <small class="text-body-secondary">{{ concert.eventType || 'Концерт' }}</small>
                     <span v-if="concert.simpleMode" class="badge bg-info ms-2">Простой режим</span>
+                    <span v-if="concert.published === false" class="badge bg-secondary ms-2">Скрыт</span>
                   </td>
                   <td>
                     <code class="small">/{{ concert.slug }}</code>
@@ -816,6 +817,13 @@
                       </button>
                       <button class="btn btn-outline-success" @click="openCreateSeatsForm(concert)" title="Создать места">
                         <i class="bi bi-grid-3x3-gap"></i>
+                      </button>
+                      <button
+                        class="btn btn-outline-secondary"
+                        @click="toggleConcertPublished(concert)"
+                        :title="concert.published === false ? 'Показать на сайте' : 'Скрыть с сайта'"
+                      >
+                        <i class="bi" :class="concert.published === false ? 'bi-eye' : 'bi-eye-slash'"></i>
                       </button>
                       <button class="btn btn-outline-danger" @click="deleteConcertHandler(concert.id)" title="Удалить">
                         <i class="bi bi-trash"></i>
@@ -1277,6 +1285,26 @@ const saveConcert = async () => {
     saveError.value = errorMessage;
   } finally {
     saving.value = false;
+  }
+};
+
+const toggleConcertPublished = async (concert: Concert) => {
+  const hide = concert.published !== false;
+  const question = hide
+    ? 'Скрыть мероприятие с сайта? Билеты и история останутся.'
+    : 'Снова показать мероприятие на сайте?';
+  if (!confirm(question)) {
+    return;
+  }
+  try {
+    await updateConcert(concert.id, { published: !hide });
+    successMessage.value = hide ? 'Мероприятие скрыто с сайта' : 'Мероприятие снова на сайте';
+    await loadConcerts();
+    setTimeout(() => {
+      successMessage.value = '';
+    }, 3000);
+  } catch (err: any) {
+    error.value = err.response?.data?.error || err.message || 'Не удалось изменить видимость';
   }
 };
 

@@ -91,6 +91,9 @@ public class ReservationService {
 
         Concert concert = concertRepository.findById(request.concertId())
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
+        if (!concert.isPublished()) {
+            throw new IllegalArgumentException("Concert not found");
+        }
 
         Set<Long> seatIds = resolveSeatIds(request, concert.getId());
         if (seatIds.size() > 10) {
