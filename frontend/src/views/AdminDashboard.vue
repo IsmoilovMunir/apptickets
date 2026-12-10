@@ -971,7 +971,10 @@
                     >
                       <div class="d-flex justify-content-between align-items-start mb-2">
                         <div class="flex-grow-1">
-                          <div class="fw-semibold small mb-1">{{ concert.title }}</div>
+                          <div class="fw-semibold small mb-1">
+                            {{ concert.title }}
+                            <span v-if="concert.published === false" class="badge bg-secondary ms-1">Скрыт</span>
+                          </div>
                           <div class="text-body-secondary small mb-1">
                             <div v-if="concert.city">Город: {{ concert.city }}</div>
                             <div v-if="concert.venue">Место: {{ concert.venue }}</div>
@@ -984,6 +987,13 @@
                         <div class="d-flex gap-2">
                           <button class="btn btn-outline-primary btn-sm" @click="editConcert(concert)">
                             <i class="bi bi-pencil"></i>
+                          </button>
+                          <button
+                            class="btn btn-outline-secondary btn-sm"
+                            @click="toggleConcertPublished(concert)"
+                            :title="concert.published === false ? 'Показать на сайте' : 'Скрыть с сайта'"
+                          >
+                            <i class="bi" :class="concert.published === false ? 'bi-eye' : 'bi-eye-slash'"></i>
                           </button>
                           <button class="btn btn-outline-danger btn-sm" @click="deleteConcertHandler(concert.id)">
                             <i class="bi bi-trash"></i>
@@ -2379,6 +2389,22 @@ const saveConcert = async () => {
     // Не закрываем модальное окно при ошибке, чтобы пользователь мог исправить данные
   } finally {
     concertSaving.value = false;
+  }
+};
+
+const toggleConcertPublished = async (concert: Concert) => {
+  const hide = concert.published !== false;
+  const question = hide
+    ? 'Скрыть мероприятие с сайта? Билеты и история останутся.'
+    : 'Снова показать мероприятие на сайте?';
+  if (!confirm(question)) {
+    return;
+  }
+  try {
+    await updateConcert(concert.id, { published: !hide });
+    await loadConcerts();
+  } catch (error: any) {
+    concertsError.value = error.response?.data?.error || error.message || 'Не удалось изменить видимость';
   }
 };
 
