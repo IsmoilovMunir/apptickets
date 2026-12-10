@@ -12,7 +12,7 @@
       </div>
 
       <div class="row g-4">
-        <div class="col-lg-4">
+        <div class="col-lg-4 order-2 order-lg-1">
           <div class="card border-0 shadow-sm">
             <div class="card-body">
               <h3 class="h6 mb-3">Новый организатор</h3>
@@ -55,30 +55,28 @@
           </div>
         </div>
 
-        <div class="col-lg-8">
+        <div class="col-lg-8 order-1 order-lg-2">
           <div v-if="error" class="alert alert-danger">{{ error }}</div>
           <div v-else-if="loading" class="text-body-secondary">Загрузка…</div>
           <div v-else-if="organizers.length === 0" class="alert alert-light border">Организаторов пока нет.</div>
           <div v-else class="d-flex flex-column gap-3">
             <article v-for="item in organizers" :key="item.id" class="card border-0 shadow-sm">
               <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start gap-3">
-                  <div>
-                    <h3 class="h5 mb-1">{{ item.name }}</h3>
-                    <div class="text-body-secondary small">
-                      Логин: {{ item.username || '—' }}
-                      <span v-if="item.phone"> · {{ item.phone }}</span>
-                      <span v-if="item.email"> · {{ item.email }}</span>
-                    </div>
+                <div>
+                  <h3 class="h5 mb-1">{{ item.name }}</h3>
+                  <div class="text-body-secondary small text-break">
+                    Логин: {{ item.username || '—' }}
+                    <span v-if="item.phone"> · {{ item.phone }}</span>
+                    <span v-if="item.email"> · {{ item.email }}</span>
                   </div>
-                  <div class="d-flex gap-2">
-                    <button class="btn btn-sm btn-outline-primary" @click="startEdit(item)">
-                      {{ editingId === item.id ? 'Закрыть' : 'Изменить' }}
-                    </button>
-                    <button class="btn btn-sm btn-outline-secondary" @click="toggle(item.id)">
-                      {{ openId === item.id ? 'Скрыть' : 'Мероприятия' }}
-                    </button>
-                  </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                  <button type="button" class="btn btn-primary" @click="startEdit(item)">
+                    {{ editingId === item.id ? 'Закрыть' : 'Изменить данные' }}
+                  </button>
+                  <button type="button" class="btn btn-outline-secondary" @click="toggle(item.id)">
+                    {{ openId === item.id ? 'Скрыть' : 'Мероприятия' }}
+                  </button>
                 </div>
                 <form v-if="editingId === item.id" class="row g-3 mt-2" @submit.prevent="saveEdit">
                   <div class="col-md-6">
