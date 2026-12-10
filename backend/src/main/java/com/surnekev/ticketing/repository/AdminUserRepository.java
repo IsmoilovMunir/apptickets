@@ -18,5 +18,8 @@ public interface AdminUserRepository extends JpaRepository<AdminUser, UUID> {
 
     @Query("select u from AdminUser u join fetch u.organizer where u.organizer is not null")
     List<AdminUser> findAllWithOrganizer();
+
+    @Query("select u from AdminUser u join fetch u.organizer where u.organizer.id = :organizerId")
+    List<AdminUser> findByOrganizerId(@Param("organizerId") Long organizerId);
 }
 

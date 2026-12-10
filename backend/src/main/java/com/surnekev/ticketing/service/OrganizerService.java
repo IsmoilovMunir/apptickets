@@ -6,6 +6,7 @@ import com.surnekev.ticketing.domain.Organizer;
 import com.surnekev.ticketing.dto.CreateOrganizerRequest;
 import com.surnekev.ticketing.dto.OrganizerEventDto;
 import com.surnekev.ticketing.dto.OrganizerSummaryDto;
+import com.surnekev.ticketing.dto.UpdateOrganizerRequest;
 import com.surnekev.ticketing.repository.AdminUserRepository;
 import com.surnekev.ticketing.repository.ConcertRepository;
 import com.surnekev.ticketing.repository.OrganizerRepository;
@@ -61,6 +62,71 @@ public class OrganizerService {
                 .build());
 
         return toSummary(organizer, request.username().trim(), List.of(), Map.of());
+    }
+
+    @Transactional
+    public OrganizerSummaryDto update(Long id, UpdateOrganizerRequest request) {
+        Organizer organizer = organizerRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Организатор не найден"));
+
+        String email = blankToNull(request.email());
+        if (email != null && !email.contains("@")) {
+            throw new IllegalArgumentException("Некорректный email");
+        }
+        String password = blankToNull(request.password());
+        if (password != null && (password.length() < 8 || password.length() > 72)) {
+            throw new IllegalArgumentException("Пароль должен быть от 8 до 72 символов");
+        }
+
+        String username = request.username().trim();
+        AdminUser account = organizerAccount(organizer);
+        adminUserRepository.findByUsernameIgnoreCase(username).ifPresent(existing -> {
+            if (account == null || !existing.getId().equals(account.getId())) {
+                throw new IllegalArgumentException("Пользователь с таким логином уже существует");
+            }
+        });
+        if (account == null) {
+            if (password == null) {
+                throw new IllegalArgumentException("У организатора нет входа. Укажите пароль, чтобы создать логин");
+            }
+            account = AdminUser.builder()
+                    .username(username)
+                    .passwordHash(passwordEncoder.encode(password))
+                    .roles(Set.of(AdminRole.ORGANIZER))
+                    .enabled(request.enabled() == null || request.enabled())
+                    .createdAt(Instant.now())
+                    .organizer(organizer)
+                    .build();
+        } else {
+            account.setUsername(username);
+            if (password != null) {
+                account.setPasswordHash(passwordEncoder.encode(password));
+            }
+            if (request.enabled() != null) {
+                account.setEnabled(request.enabled());
+            }
+            if (account.getRoles() == null || !account.getRoles().contains(AdminRole.ORGANIZER)) {
+                account.setRoles(Set.of(AdminRole.ORGANIZER));
+            }
+        }
+        adminUserRepository.save(account);
+
+        organizer.setName(request.name().trim());
+        organizer.setContactName(blankToNull(request.contactName()));
+        organizer.setPhone(blankToNull(request.phone()));
+        organizer.setEmail(email);
+        if (request.enabled() != null) {
+            organizer.setEnabled(request.enabled());
+        }
+        organizerRepository.save(organizer);
+        return get(organizer.getId());
+    }
+
+    private AdminUser organizerAccount(Organizer organizer) {
+        return adminUserRepository.findByOrganizerId(organizer.getId()).stream()
+                .filter(user -> user.getRoles() != null && user.getRoles().contains(AdminRole.ORGANIZER))
+                .findFirst()
+                .orElse(null);
     }
 
     @Transactional(readOnly = true)

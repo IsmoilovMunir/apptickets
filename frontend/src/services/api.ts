@@ -136,6 +136,21 @@ export const createOrganizer = async (payload: CreateOrganizerPayload) => {
   return data;
 };
 
+export interface UpdateOrganizerPayload {
+  name: string;
+  username: string;
+  password?: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  enabled: boolean;
+}
+
+export const updateOrganizer = async (id: number, payload: UpdateOrganizerPayload) => {
+  const { data } = await api.put<OrganizerSummary>(`/admin/organizers/${id}`, payload);
+  return data;
+};
+
 export const fetchTickets = async (status?: TicketStatus) => {
   const { data } = await api.get<Ticket[]>('/admin/tickets', {
     params: status ? { status } : undefined

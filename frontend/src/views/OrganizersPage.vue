@@ -71,10 +71,56 @@
                       <span v-if="item.email"> · {{ item.email }}</span>
                     </div>
                   </div>
-                  <button class="btn btn-sm btn-outline-secondary" @click="toggle(item.id)">
-                    {{ openId === item.id ? 'Скрыть' : 'Мероприятия' }}
-                  </button>
+                  <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-primary" @click="startEdit(item)">
+                      {{ editingId === item.id ? 'Закрыть' : 'Изменить' }}
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" @click="toggle(item.id)">
+                      {{ openId === item.id ? 'Скрыть' : 'Мероприятия' }}
+                    </button>
+                  </div>
                 </div>
+                <form v-if="editingId === item.id" class="row g-3 mt-2" @submit.prevent="saveEdit">
+                  <div class="col-md-6">
+                    <label class="form-label">Название</label>
+                    <input v-model="editForm.name" class="form-control" required maxlength="255" />
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label">Логин</label>
+                    <input v-model="editForm.username" class="form-control" required minlength="3" maxlength="64" pattern="[A-Za-z0-9._-]+" />
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label">Новый пароль</label>
+                    <input v-model="editForm.password" type="text" class="form-control" maxlength="72" autocomplete="new-password" placeholder="Пусто — не менять" />
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label">Контакт</label>
+                    <input v-model="editForm.contactName" class="form-control" maxlength="255" />
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label">Телефон</label>
+                    <input v-model="editForm.phone" class="form-control" maxlength="64" />
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label">Email</label>
+                    <input v-model="editForm.email" type="email" class="form-control" maxlength="255" />
+                  </div>
+                  <div class="col-12">
+                    <div class="form-check">
+                      <input id="organizer-enabled" v-model="editForm.enabled" class="form-check-input" type="checkbox" />
+                      <label class="form-check-label" for="organizer-enabled">Вход разрешён</label>
+                    </div>
+                  </div>
+                  <div class="col-12 d-flex gap-2">
+                    <button class="btn btn-primary" :disabled="editSaving">
+                      <span v-if="editSaving" class="spinner-border spinner-border-sm me-2"></span>
+                      Сохранить
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" @click="editingId = null">Отмена</button>
+                  </div>
+                  <div v-if="editError" class="col-12 text-danger">{{ editError }}</div>
+                  <div v-if="editSuccess" class="col-12 text-success">{{ editSuccess }}</div>
+                </form>
                 <div class="row g-2 mt-3">
                   <div class="col-4">
                     <div class="stat">
@@ -134,7 +180,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { createOrganizer, fetchOrganizer, fetchOrganizers } from '../services/api';
+import { createOrganizer, fetchOrganizer, fetchOrganizers, updateOrganizer } from '../services/api';
 import type { OrganizerSummary } from '../types';
 
 const organizers = ref<OrganizerSummary[]>([]);
@@ -155,6 +201,20 @@ const form = reactive({
   contactName: '',
   phone: '',
   email: ''
+});
+
+const editingId = ref<number | null>(null);
+const editSaving = ref(false);
+const editError = ref('');
+const editSuccess = ref('');
+const editForm = reactive({
+  name: '',
+  username: '',
+  password: '',
+  contactName: '',
+  phone: '',
+  email: '',
+  enabled: true
 });
 
 const money = (cents: number) =>
@@ -200,6 +260,51 @@ const submit = async () => {
     formError.value = messageOf(err);
   } finally {
     saving.value = false;
+  }
+};
+
+const startEdit = (item: OrganizerSummary) => {
+  editError.value = '';
+  editSuccess.value = '';
+  if (editingId.value === item.id) {
+    editingId.value = null;
+    return;
+  }
+  editingId.value = item.id;
+  editForm.name = item.name;
+  editForm.username = item.username || '';
+  editForm.password = '';
+  editForm.contactName = item.contactName || '';
+  editForm.phone = item.phone || '';
+  editForm.email = item.email || '';
+  editForm.enabled = item.enabled;
+};
+
+const saveEdit = async () => {
+  if (editingId.value == null) return;
+  editSaving.value = true;
+  editError.value = '';
+  editSuccess.value = '';
+  try {
+    const saved = await updateOrganizer(editingId.value, {
+      name: editForm.name.trim(),
+      username: editForm.username.trim(),
+      password: editForm.password.trim() || undefined,
+      contactName: editForm.contactName.trim(),
+      phone: editForm.phone.trim(),
+      email: editForm.email.trim(),
+      enabled: editForm.enabled
+    });
+    editForm.password = '';
+    editSuccess.value = `Данные «${saved.name}» сохранены. Логин: ${saved.username || editForm.username}`;
+    if (openId.value === saved.id) {
+      detail.value = saved;
+    }
+    await load();
+  } catch (err) {
+    editError.value = messageOf(err);
+  } finally {
+    editSaving.value = false;
   }
 };
 
