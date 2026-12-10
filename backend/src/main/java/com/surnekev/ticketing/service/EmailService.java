@@ -20,6 +20,8 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +33,11 @@ public class EmailService {
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(MOSCOW_ZONE);
 
     private final JavaMailSender mailSender;
+    private final ExecutorService mailExecutor = Executors.newFixedThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable, "ticket-mail");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     @Value("${mail.from:no-reply@apptickit.ru}")
     private String fromAddress;
@@ -48,27 +55,41 @@ public class EmailService {
             log.debug("Mail sender host is not configured, skipping email delivery");
             return;
         }
+        String from = StringUtils.hasText(fromAddress) ? fromAddress : "no-reply@apptickit.ru";
+        String subject = "Ваши билеты на " + safe(reservation.getConcert().getTitle());
+        String body = buildBody(reservation, confirmedTickets);
+        List<TicketAttachment> files = List.copyOf(attachments);
+        var reservationId = reservation.getId();
+        mailExecutor.execute(() -> deliver(reservationId, from, buyerEmail, subject, body, files));
+    }
+
+    private void deliver(Object reservationId, String from, String buyerEmail, String subject, String body, List<TicketAttachment> attachments) {
         try {
+            applyMailTimeouts();
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
-            String from = StringUtils.hasText(fromAddress) ? fromAddress : "no-reply@apptickit.ru";
             helper.setFrom(Objects.requireNonNull(from));
             helper.setTo(Objects.requireNonNull(buyerEmail));
-            String subjectTitle = safe(reservation.getConcert().getTitle());
-            String subject = "Ваши билеты на " + subjectTitle;
             helper.setSubject(Objects.requireNonNull(subject));
-            helper.setText(buildBody(reservation, confirmedTickets), false);
-
+            helper.setText(body, false);
             for (TicketAttachment attachment : attachments) {
                 helper.addAttachment(
                         attachment.fileName(),
                         new ByteArrayResource(attachment.data()),
                         "application/pdf");
             }
-
             mailSender.send(mimeMessage);
+            log.info("Tickets emailed to {} for reservation {}", buyerEmail, reservationId);
         } catch (Exception ex) {
-            log.error("Failed to send tickets for reservation {}", reservation.getId(), ex);
+            log.error("Failed to send tickets for reservation {}", reservationId, ex);
+        }
+    }
+
+    private void applyMailTimeouts() {
+        if (mailSender instanceof JavaMailSenderImpl impl) {
+            impl.getJavaMailProperties().put("mail.smtp.connectiontimeout", "10000");
+            impl.getJavaMailProperties().put("mail.smtp.timeout", "10000");
+            impl.getJavaMailProperties().put("mail.smtp.writetimeout", "10000");
         }
     }
 
@@ -149,22 +170,25 @@ public class EmailService {
             log.debug("Mail sender host is not configured, skipping email delivery");
             return;
         }
-        try {
-            MimeMessage mimeMessage = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, false, StandardCharsets.UTF_8.name());
-            String from = StringUtils.hasText(fromAddress) ? fromAddress : "no-reply@apptickit.ru";
-            helper.setFrom(Objects.requireNonNull(from));
-            helper.setTo(Objects.requireNonNull(buyerEmail));
-            String subjectTitle = safe(reservation.getConcert().getTitle());
-            String subject = "Возврат билетов на " + subjectTitle;
-            helper.setSubject(Objects.requireNonNull(subject));
-            helper.setText(buildRefundBody(reservation, refundedTickets, reason), false);
-
-            mailSender.send(mimeMessage);
-            log.info("Refund notification sent to {} for reservation {}", buyerEmail, reservation.getId());
-        } catch (Exception ex) {
-            log.error("Failed to send refund notification for reservation {}", reservation.getId(), ex);
-        }
+        String from = StringUtils.hasText(fromAddress) ? fromAddress : "no-reply@apptickit.ru";
+        String subject = "Возврат билетов на " + safe(reservation.getConcert().getTitle());
+        String body = buildRefundBody(reservation, refundedTickets, reason);
+        var reservationId = reservation.getId();
+        mailExecutor.execute(() -> {
+            try {
+                applyMailTimeouts();
+                MimeMessage mimeMessage = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, false, StandardCharsets.UTF_8.name());
+                helper.setFrom(Objects.requireNonNull(from));
+                helper.setTo(Objects.requireNonNull(buyerEmail));
+                helper.setSubject(Objects.requireNonNull(subject));
+                helper.setText(body, false);
+                mailSender.send(mimeMessage);
+                log.info("Refund notification sent to {} for reservation {}", buyerEmail, reservationId);
+            } catch (Exception ex) {
+                log.error("Failed to send refund notification for reservation {}", reservationId, ex);
+            }
+        });
     }
 
     private String buildRefundBody(Reservation reservation, List<Ticket> refundedTickets, String reason) {

@@ -67,11 +67,13 @@ public class ReservationService {
                 if (cq.quantity() <= 0) continue;
                 List<Seat> available = seatRepository.findByConcertIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
                         concertId, cq.categoryId(), SeatStatus.AVAILABLE, PageRequest.of(0, cq.quantity()));
-                if (available.size() < cq.quantity()) {
+                // Один билет — один стул, даже если запрос вернул весь стол.
+                List<Seat> chosen = available.stream().limit(cq.quantity()).toList();
+                if (chosen.size() < cq.quantity()) {
                     throw new IllegalStateException("Not enough available seats for category " + cq.categoryId()
-                            + ": requested " + cq.quantity() + ", available " + available.size());
+                            + ": requested " + cq.quantity() + ", available " + chosen.size());
                 }
-                available.stream().map(Seat::getId).forEach(result::add);
+                chosen.stream().map(Seat::getId).forEach(result::add);
             }
             return result;
         }

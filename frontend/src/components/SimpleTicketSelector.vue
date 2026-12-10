@@ -103,7 +103,7 @@
               <i class="bi bi-plus-lg"></i>
             </button>
           </div>
-          <small class="text-body-secondary">Максимум 10 билетов</small>
+          <small class="text-body-secondary">Один билет — один стул. На бланке будет номер стола. Максимум 10 билетов.</small>
         </div>
 
         <!-- Итого -->
@@ -286,11 +286,13 @@ const submitReservation = async () => {
       buyerEmail: contact.value.email.trim()
     });
 
+    const reserved = res.seats ?? [];
     const tables = [...new Set(
-      (res.seats ?? []).filter((seat) => seat.tableNumber > 0).map((seat) => seat.tableNumber)
+      reserved.filter((seat) => seat.tableNumber > 0).map((seat) => seat.tableNumber)
     )].sort((a, b) => a - b);
     const placeText = tables.length > 0 ? ` Стол: ${tables.join(', ')}.` : '';
-    successMessage.value = `Бронь #${res.reservationId} создана.${placeText} В скором времени с вами свяжется менеджер.`;
+    const count = reserved.length > 0 ? reserved.length : selectedQuantity.value;
+    successMessage.value = `Бронь #${res.reservationId} создана: ${count} ${ticketText(count)}.${placeText} В скором времени с вами свяжется менеджер.`;
     
     // Сброс формы после успеха
     setTimeout(() => {

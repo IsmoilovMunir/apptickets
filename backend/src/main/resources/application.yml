@@ -36,6 +36,9 @@ spring:
       mail.smtp.starttls.required: ${MAIL_STARTTLS:true}
       mail.smtp.ssl.enable: ${MAIL_SSL:false}
       mail.smtp.ssl.trust: ${MAIL_HOST:smtp.timeweb.ru}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   jackson:
     default-property-inclusion: non_null
   web:
