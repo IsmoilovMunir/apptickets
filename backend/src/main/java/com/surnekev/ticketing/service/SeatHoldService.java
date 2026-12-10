@@ -21,7 +21,7 @@ public class SeatHoldService implements SeatHoldServiceInterface {
 
     private final StringRedisTemplate redisTemplate;
 
-    @Value("${seatmap.hold-ttl-seconds:1800}")
+    @Value("${seatmap.hold-ttl-seconds:86400}")
     private long holdTtlSeconds;
 
     public SeatHoldService(StringRedisTemplate redisTemplate) {

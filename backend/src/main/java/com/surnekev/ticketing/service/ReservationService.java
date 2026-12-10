@@ -54,7 +54,7 @@ public class ReservationService {
     private final JdbcTemplate jdbcTemplate;
     private final EmailService emailService;
 
-    @Value("${seatmap.hold-ttl-seconds:1800}")
+    @Value("${seatmap.hold-ttl-seconds:86400}")
     private long holdTtlSeconds;
 
     private Set<Long> resolveSeatIds(CreateReservationRequest request, Long concertId) {

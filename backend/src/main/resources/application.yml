@@ -82,7 +82,7 @@ telegram:
   manager-chat-id: ${TELEGRAM_CHAT_ID:836633923}
 
 seatmap:
-  hold-ttl-seconds: 1800
+  hold-ttl-seconds: 86400
 
 mail:
   enabled: ${MAIL_ENABLED:true}
