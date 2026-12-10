@@ -3,7 +3,7 @@
 ## Требования
 
 - Docker и Docker Compose
-- Домен (например apptickit.ru), указывающий на IP сервера
+- Домен (например appticket.ru), указывающий на IP сервера
 - Порты 80 и 443 открыты в firewall. Порты 8080, 5432 и 6379 наружу не открывать: база, Redis и backend доступны только с самого сервера
 
 ---
@@ -123,7 +123,7 @@ docker compose logs -f backend
 curl http://localhost:8080/api/health
 ```
 
-Откройте в браузере: `http://apptickit.ru` (или IP сервера)
+Откройте в браузере: `http://appticket.ru` (или IP сервера)
 
 ---
 
@@ -139,17 +139,17 @@ docker compose stop nginx
 
 ```bash
 sudo apt install certbot
-sudo certbot certonly --standalone -d apptickit.ru -d www.apptickit.ru
+sudo certbot certonly --standalone -d appticket.ru -d www.appticket.ru
 ```
 
-Сертификаты будут в `/etc/letsencrypt/live/apptickit.ru/`
+Сертификаты будут в `/etc/letsencrypt/live/appticket.ru/`
 
 ### 7.3 Скопируйте сертификаты
 
 ```bash
 sudo mkdir -p infrastructure/ssl
-sudo cp /etc/letsencrypt/live/apptickit.ru/fullchain.pem infrastructure/ssl/cert.pem
-sudo cp /etc/letsencrypt/live/apptickit.ru/privkey.pem infrastructure/ssl/key.pem
+sudo cp /etc/letsencrypt/live/appticket.ru/fullchain.pem infrastructure/ssl/cert.pem
+sudo cp /etc/letsencrypt/live/appticket.ru/privkey.pem infrastructure/ssl/key.pem
 sudo chown -R $USER:$USER infrastructure/ssl
 ```
 
@@ -165,7 +165,7 @@ NGINX_CONF=nginx.conf docker compose up -d nginx
 ```bash
 sudo crontab -e
 # Добавьте:
-0 3 * * * certbot renew --quiet && cp /etc/letsencrypt/live/apptickit.ru/fullchain.pem /path/to/apptickit/infrastructure/ssl/cert.pem && cp /etc/letsencrypt/live/apptickit.ru/privkey.pem /path/to/apptickit/infrastructure/ssl/key.pem && cd /path/to/apptickit/infrastructure && docker compose exec nginx nginx -s reload
+0 3 * * * certbot renew --quiet && cp /etc/letsencrypt/live/appticket.ru/fullchain.pem /path/to/apptickit/infrastructure/ssl/cert.pem && cp /etc/letsencrypt/live/appticket.ru/privkey.pem /path/to/apptickit/infrastructure/ssl/key.pem && cd /path/to/apptickit/infrastructure && docker compose exec nginx nginx -s reload
 ```
 
 ---
@@ -175,7 +175,7 @@ sudo crontab -e
 После деплоя установите webhook для бота:
 
 ```
-https://api.telegram.org/bot<BOT_TOKEN>/setWebhook?url=https://apptickit.ru/api/telegram/webhook
+https://api.telegram.org/bot<BOT_TOKEN>/setWebhook?url=https://appticket.ru/api/telegram/webhook
 ```
 
 ---

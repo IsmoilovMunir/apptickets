@@ -2,7 +2,7 @@
 # После настройки SSL замените на nginx.conf
 server {
     listen 80;
-    server_name apptickit.ru www.apptickit.ru;
+    server_name appticket.ru www.appticket.ru;
     client_max_body_size 12m;
 
     add_header X-Frame-Options "SAMEORIGIN" always;
