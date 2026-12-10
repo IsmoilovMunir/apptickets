@@ -79,12 +79,13 @@ public class OrganizerService {
         }
 
         String username = request.username().trim();
-        AdminUser account = organizerAccount(organizer);
+        AdminUser current = organizerAccount(organizer);
         adminUserRepository.findByUsernameIgnoreCase(username).ifPresent(existing -> {
-            if (account == null || !existing.getId().equals(account.getId())) {
+            if (current == null || !existing.getId().equals(current.getId())) {
                 throw new IllegalArgumentException("Пользователь с таким логином уже существует");
             }
         });
+        AdminUser account = current;
         if (account == null) {
             if (password == null) {
                 throw new IllegalArgumentException("У организатора нет входа. Укажите пароль, чтобы создать логин");
