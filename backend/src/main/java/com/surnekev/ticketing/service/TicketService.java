@@ -1,6 +1,7 @@
 package com.surnekev.ticketing.service;
 
 import com.surnekev.ticketing.domain.CheckinResult;
+import com.surnekev.ticketing.domain.Concert;
 import com.surnekev.ticketing.domain.Reservation;
 import com.surnekev.ticketing.domain.Seat;
 import com.surnekev.ticketing.domain.Ticket;
@@ -16,7 +17,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -161,8 +165,10 @@ public class TicketService {
      */
     @Transactional(readOnly = true)
     public CheckinResponse previewCheckIn(String token) {
-        var ticket = ticketRepository.findByTicketToken(token)
-                .orElseThrow(() -> new IllegalArgumentException("Ticket not found"));
+        var ticket = ticketRepository.findByTicketToken(token).orElse(null);
+        if (ticket == null) {
+            return new CheckinResponse(CheckinResult.INVALID, null, null, null);
+        }
 
         if (ticket.getStatus() == TicketStatus.CANCELLED) {
             return new CheckinResponse(CheckinResult.INVALID, ticket.getBuyerName(),
@@ -184,6 +190,8 @@ public class TicketService {
                     seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
         }
 
+        ensureGuestEntryOpen(ticket);
+
         // Билет валиден и готов к регистрации, но статус не меняем
         SeatDto seatDto = seatMapper.toDto(ticket.getSeat(), null);
         return new CheckinResponse(CheckinResult.APPROVED, ticket.getBuyerName(), seatDto, ticket.getCheckedInAt());
@@ -191,8 +199,10 @@ public class TicketService {
 
     @Transactional
     public CheckinResponse checkIn(String token, String operator) {
-        var ticket = ticketRepository.findByTicketToken(token)
-                .orElseThrow(() -> new IllegalArgumentException("Ticket not found"));
+        var ticket = ticketRepository.findByTicketToken(token).orElse(null);
+        if (ticket == null) {
+            return new CheckinResponse(CheckinResult.INVALID, null, null, null);
+        }
 
         if (ticket.getStatus() == TicketStatus.CANCELLED) {
             return new CheckinResponse(CheckinResult.INVALID, ticket.getBuyerName(),
@@ -213,12 +223,39 @@ public class TicketService {
             throw new IllegalStateException("Ticket not eligible for check-in");
         }
 
+        ensureGuestEntryOpen(ticket);
+
         ticket.setStatus(TicketStatus.USED);
         ticket.setCheckedInAt(Instant.now());
         ticket.setCheckedInBy(operator);
         ticketRepository.save(ticket);
         SeatDto seatDto = seatMapper.toDto(ticket.getSeat(), null);
         return new CheckinResponse(CheckinResult.APPROVED, ticket.getBuyerName(), seatDto, ticket.getCheckedInAt());
+    }
+
+    private void ensureGuestEntryOpen(Ticket ticket) {
+        if (ticket.getSeat() == null || ticket.getSeat().getConcert() == null) {
+            return;
+        }
+        Concert concert = ticket.getSeat().getConcert();
+        Instant opensAt = concert.getGuestStartTime();
+        boolean guestDoors = opensAt != null;
+        if (opensAt == null) {
+            opensAt = concert.getEventStartTime();
+        }
+        if (opensAt == null) {
+            opensAt = concert.getConcertDate();
+        }
+        if (opensAt == null || !Instant.now().isBefore(opensAt)) {
+            return;
+        }
+        String when = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.forLanguageTag("ru"))
+                .withZone(ZoneId.of("Europe/Moscow"))
+                .format(opensAt);
+        String message = guestDoors
+                ? "Запуск гостей ещё не начался. Вход с " + when
+                : "Мероприятие ещё не началось. Начало в " + when;
+        throw new IllegalArgumentException(message);
     }
 
     public TicketDto toDto(Ticket ticket) {

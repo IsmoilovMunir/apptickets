@@ -85,8 +85,16 @@ public class ReservationService {
         if (!request.hasSeatSelection()) {
             throw new IllegalArgumentException("Select at least one seat or category quantity");
         }
-        if (!StringUtils.hasText(request.buyerPhone()) && !StringUtils.hasText(request.buyerEmail())) {
-            throw new IllegalArgumentException("Provide at least phone or email");
+        if (!StringUtils.hasText(request.buyerName())) {
+            throw new IllegalArgumentException("Укажите имя");
+        }
+        String buyerPhone = RussianPhone.normalize(request.buyerPhone());
+        if (buyerPhone == null) {
+            throw new IllegalArgumentException("Телефон должен быть российским: +7 и 10 цифр");
+        }
+        String buyerEmail = request.buyerEmail() == null ? "" : request.buyerEmail().trim();
+        if (!buyerEmail.matches("(?i)^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")) {
+            throw new IllegalArgumentException("Укажите почту в формате name@mail.ru");
         }
 
         Concert concert = concertRepository.findById(request.concertId())
@@ -125,9 +133,9 @@ public class ReservationService {
         Reservation reservation = Reservation.builder()
                 .id(reservationId)
                 .concert(concert)
-                .buyerName(request.buyerName())
-                .buyerPhone(request.buyerPhone())
-                .buyerEmail(request.buyerEmail())
+                .buyerName(request.buyerName().trim())
+                .buyerPhone(buyerPhone)
+                .buyerEmail(buyerEmail)
                 .status(ReservationStatus.HELD)
                 .expiresAt(expiresAt)
                 .createdAt(now)
@@ -349,8 +357,10 @@ public class ReservationService {
     }
 
     private boolean buyersMatch(Reservation reservation, CreateReservationRequest request) {
-        return equalsIgnoreBlank(reservation.getBuyerPhone(), request.buyerPhone())
-                || equalsIgnoreBlank(reservation.getBuyerEmail(), request.buyerEmail());
+        String existingPhone = RussianPhone.normalize(reservation.getBuyerPhone());
+        String incomingPhone = RussianPhone.normalize(request.buyerPhone());
+        boolean samePhone = existingPhone != null && existingPhone.equals(incomingPhone);
+        return samePhone || equalsIgnoreBlank(reservation.getBuyerEmail(), request.buyerEmail());
     }
 
     private boolean equalsIgnoreBlank(String existing, String incoming) {

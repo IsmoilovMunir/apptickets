@@ -81,8 +81,14 @@ const formatPrice = (cents: number) =>
 
 const holdLabel = computed(() => {
   if (!props.holdSeconds || props.holdSeconds <= 0) return '';
-  const minutes = String(Math.floor(props.holdSeconds / 60)).padStart(2, '0');
-  const seconds = String(props.holdSeconds % 60).padStart(2, '0');
+  const total = Math.floor(props.holdSeconds);
+  if (total >= 3600) {
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return `${hours}ч ${String(minutes).padStart(2, '0')}м`;
+  }
+  const minutes = String(Math.floor(total / 60)).padStart(2, '0');
+  const seconds = String(total % 60).padStart(2, '0');
   return `${minutes}:${seconds}`;
 });
 </script>

@@ -46,7 +46,7 @@
           <div class="cart-panel border rounded-4 p-3 bg-light-subtle h-100 d-flex flex-column">
             <h3 class="h5 mb-2">Корзина</h3>
             <p class="text-body-secondary small mb-2" style="font-size: 0.75rem;">
-              Выбранные места будут удерживаться 30 минут после отправки заявки.
+              Выбранные места будут удерживаться 24 часа после отправки заявки.
             </p>
             <div class="checkout-summary sticky-checkout mb-2">
               <div class="d-flex justify-content-between align-items-center mb-2">
@@ -67,7 +67,7 @@
               </div>
               <button
                 class="btn btn-primary w-100 btn-sm btn-buy-accent"
-                :disabled="(selectedSeats.length === 0 && seatStore.danceFloorQuantity === 0) || reservationLoading || !consentToProcessing"
+                :disabled="(selectedSeats.length === 0 && seatStore.danceFloorQuantity === 0) || reservationLoading || !consentToProcessing || !reservationStore.contactReady"
                 @click="submitReservation"
               >
                 <span v-if="reservationLoading" class="spinner-border spinner-border-sm me-2"></span>
@@ -80,29 +80,12 @@
                 После отправки менеджер свяжется с вами, чтобы подтвердить заказ.
               </p>
             </div>
-            <div class="contact-form-block mb-2">
-              <label class="form-label small text-uppercase text-body-secondary mb-1">Имя</label>
-              <input
-                v-model="reservationStore.contact.name"
-                class="form-control form-control-sm mb-1"
-                placeholder="Имя и фамилия"
-              />
-              <label class="form-label small text-uppercase text-body-secondary mb-1">Телефон</label>
-              <input
-                v-model="reservationStore.contact.phone"
-                class="form-control form-control-sm mb-1"
-                placeholder="+7"
-              />
-              <label class="form-label small text-uppercase text-body-secondary mb-1">
-                Email (билет отправим на вашу почту)
-              </label>
-              <input
-                v-model="reservationStore.contact.email"
-                class="form-control form-control-sm mb-1"
-                placeholder="example@site.com"
-              />
-              <small class="text-body-secondary small">Укажите почту, чтобы получить билеты на email.</small>
-            </div>
+            <ContactFields
+              v-model:name="reservationStore.contact.name"
+              v-model:phone="reservationStore.contact.phone"
+              v-model:email="reservationStore.contact.email"
+              compact
+            />
             <div
               class="selected-seats-container flex-grow-1"
               :class="{ 'selected-seats-scroll': (selectedSeats.length + (seatStore.danceFloorQuantity > 0 ? 1 : 0)) > 2 }"
@@ -217,31 +200,12 @@
           </div>
         </div>
 
-        <!-- Форма контактов -->
-        <div class="contact-form-block mb-3">
-          <h4 class="h6 mb-2">Контактная информация</h4>
-          <label class="form-label small text-uppercase text-body-secondary mb-1">Имя</label>
-          <input
-            v-model="reservationStore.contact.name"
-            class="form-control form-control-sm mb-2"
-            placeholder="Имя и фамилия"
-          />
-          <label class="form-label small text-uppercase text-body-secondary mb-1">Телефон</label>
-          <input
-            v-model="reservationStore.contact.phone"
-            class="form-control form-control-sm mb-2"
-            placeholder="+7"
-          />
-          <label class="form-label small text-uppercase text-body-secondary mb-1">
-            Email (билет отправим на вашу почту)
-          </label>
-          <input
-            v-model="reservationStore.contact.email"
-            class="form-control form-control-sm mb-2"
-            placeholder="example@site.com"
-          />
-          <small class="text-body-secondary">Укажите почту, чтобы получить билеты на email.</small>
-        </div>
+        <ContactFields
+          v-model:name="reservationStore.contact.name"
+          v-model:phone="reservationStore.contact.phone"
+          v-model:email="reservationStore.contact.email"
+          compact
+        />
 
         <!-- Согласие и кнопка отправки -->
         <div class="checkout-actions">
@@ -258,7 +222,7 @@
           </div>
           <button
             class="btn btn-primary w-100 btn-lg"
-            :disabled="selectedSeats.length === 0 || reservationLoading || !consentToProcessing"
+            :disabled="selectedSeats.length === 0 || reservationLoading || !consentToProcessing || !reservationStore.contactReady"
             @click="submitReservation"
           >
             <span v-if="reservationLoading" class="spinner-border spinner-border-sm me-2"></span>
@@ -387,6 +351,7 @@ import HallMap from './HallMap.vue';
 import LegendPanel from './LegendPanel.vue';
 import { useSeatStore } from '../stores/seatStore';
 import { useReservationStore } from '../stores/reservationStore';
+import ContactFields from './ContactFields.vue';
 
 const props = defineProps<{
   open: boolean;

@@ -461,6 +461,17 @@ const startQRScanning = () => {
   scan();
 };
 
+const checkinError = (err: unknown, fallback: string) => {
+  const response = (err as { response?: { status?: number; data?: { message?: string } } })?.response;
+  if (response?.status === 401 || response?.status === 403) {
+    return 'Нет доступа к проверке билета';
+  }
+  if (response?.data?.message === 'Ticket not found') {
+    return 'Билет не найден';
+  }
+  return response?.data?.message || fallback;
+};
+
 const previewTicket = async () => {
   if (!token.value || !token.value.trim()) {
     error.value = 'Введите токен билета';
@@ -488,7 +499,7 @@ const previewTicket = async () => {
       result.value = data;
     }
   } catch (err: unknown) {
-    error.value = 'Не удалось проверить билет';
+    error.value = checkinError(err, 'Не удалось проверить билет');
     console.error('Ошибка предварительной проверки:', err);
     if (err instanceof Error) {
       console.error('Детали ошибки:', err.message);
@@ -525,7 +536,7 @@ const confirmCheckIn = async () => {
       result.value = data;
     }
   } catch (err: unknown) {
-    error.value = 'Не удалось зарегистрировать билет';
+    error.value = checkinError(err, 'Не удалось зарегистрировать билет');
     console.error('Ошибка регистрации:', err);
   } finally {
     loading.value = false;

@@ -115,39 +115,11 @@
           <small class="text-body-secondary">{{ selectedQuantity }} {{ ticketText(selectedQuantity) }}</small>
         </div>
 
-        <!-- Контактная форма -->
-        <div class="contact-form-block mb-3">
-          <h5 class="h6 mb-3">Контактная информация</h5>
-          <div class="mb-3">
-            <label class="form-label">Имя *</label>
-            <input
-              v-model="contact.name"
-              class="form-control"
-              placeholder="Имя и фамилия"
-              required
-            />
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Телефон *</label>
-            <input
-              v-model="contact.phone"
-              class="form-control"
-              placeholder="+7"
-              required
-            />
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Email *</label>
-            <input
-              v-model="contact.email"
-              type="email"
-              class="form-control"
-              placeholder="example@site.com"
-              required
-            />
-            <small class="text-body-secondary">Билеты будут отправлены на эту почту</small>
-          </div>
-        </div>
+        <ContactFields
+          v-model:name="contact.name"
+          v-model:phone="contact.phone"
+          v-model:email="contact.email"
+        />
 
         <!-- Согласие и кнопка -->
         <div class="form-check mb-3">
@@ -189,6 +161,8 @@
 import { ref, computed, watch } from 'vue';
 import type { SeatCategoryWithAvailability } from '../types';
 import { fetchConcertCategoriesWithAvailabilityBySlug, createReservation } from '../services/api';
+import ContactFields from './ContactFields.vue';
+import { isCompleteRussianPhone, isEmail, normalizeRussianPhone } from '../utils/contact';
 
 const props = defineProps<{
   open: boolean;
@@ -213,10 +187,11 @@ const contact = ref({
   email: ''
 });
 
-const canSubmit = computed(() => 
-  selectedQuantity.value > 0 && 
-  contact.value.name.trim() && 
-  (contact.value.phone.trim() || contact.value.email.trim()) &&
+const canSubmit = computed(() =>
+  selectedQuantity.value > 0 &&
+  contact.value.name.trim().length > 0 &&
+  isCompleteRussianPhone(contact.value.phone) &&
+  isEmail(contact.value.email) &&
   consentToProcessing.value
 );
 
@@ -261,8 +236,12 @@ const submitReservation = async () => {
     error.value = 'Укажите имя';
     return;
   }
-  if (!contact.value.phone.trim() && !contact.value.email.trim()) {
-    error.value = 'Укажите телефон или email';
+  if (!isCompleteRussianPhone(contact.value.phone)) {
+    error.value = 'Телефон должен быть российским: +7 и 10 цифр';
+    return;
+  }
+  if (!isEmail(contact.value.email)) {
+    error.value = 'Укажите почту в формате name@mail.ru';
     return;
   }
   if (!consentToProcessing.value) {
@@ -282,7 +261,7 @@ const submitReservation = async () => {
         quantity: selectedQuantity.value
       }],
       buyerName: contact.value.name.trim(),
-      buyerPhone: contact.value.phone.trim(),
+      buyerPhone: normalizeRussianPhone(contact.value.phone),
       buyerEmail: contact.value.email.trim()
     });
 

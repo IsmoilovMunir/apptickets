@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import type { ReservationResponse, Seat } from '../types';
 import { createReservation } from '../services/api';
 import { useSeatStore } from './seatStore';
+import { isCompleteRussianPhone, isEmail, normalizeRussianPhone } from '../utils/contact';
 
 export const useReservationStore = defineStore('reservations', {
   state: () => ({
@@ -16,6 +17,13 @@ export const useReservationStore = defineStore('reservations', {
     },
     consentToProcessing: false
   }),
+  getters: {
+    contactReady(state): boolean {
+      return state.contact.name.trim().length > 0
+        && isCompleteRussianPhone(state.contact.phone)
+        && isEmail(state.contact.email);
+    }
+  },
   actions: {
     async submitReservation(concertId: number, consentToProcessing: boolean = false) {
       const seatStore = useSeatStore();
@@ -29,8 +37,12 @@ export const useReservationStore = defineStore('reservations', {
         this.error = 'Укажите имя';
         return;
       }
-      if (!this.contact.phone.trim() && !this.contact.email.trim()) {
-        this.error = 'Укажите телефон или email';
+      if (!isCompleteRussianPhone(this.contact.phone)) {
+        this.error = 'Телефон должен быть российским: +7 и 10 цифр';
+        return;
+      }
+      if (!isEmail(this.contact.email)) {
+        this.error = 'Укажите почту в формате name@mail.ru';
         return;
       }
       if (!consentToProcessing) {
@@ -54,7 +66,7 @@ export const useReservationStore = defineStore('reservations', {
           concertId,
           seatIds: allSeatIds,
           buyerName: this.contact.name.trim(),
-          buyerPhone: this.contact.phone.trim(),
+          buyerPhone: normalizeRussianPhone(this.contact.phone),
           buyerEmail: this.contact.email.trim()
         });
         seatStore.applyReservationHold(this.lastReservation);
