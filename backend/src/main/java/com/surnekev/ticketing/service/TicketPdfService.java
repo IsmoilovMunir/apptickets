@@ -134,8 +134,9 @@ public class TicketPdfService {
 
         String concertTitle = escape(concert.getTitle());
         String buyer = escape(defaultValue(reservation.getBuyerName(), "—"));
-        String dateTime = concert.getConcertDate() != null
-                ? DATE_TIME_FORMATTER.format(concert.getConcertDate())
+        var sessionStart = reservation.getSession() != null ? reservation.getSession().getStartsAt() : concert.getConcertDate();
+        String dateTime = sessionStart != null
+                ? DATE_TIME_FORMATTER.format(sessionStart)
                 : "Уточняется";
         String venue = escape(defaultValue(concert.getVenue(), "—"));
         String price = formatPrice(centsToRubles(seat));
@@ -152,6 +153,22 @@ public class TicketPdfService {
                           <div class="value place-num">%d</div>
                         </div>
                         """.formatted(seat.getTableNumber());
+            } else if (seat.getZoneName() != null && !seat.getZoneName().isBlank()) {
+                int row = seat.getDisplayRowNumber() == null ? seat.getTableNumber() : seat.getDisplayRowNumber();
+                qrPlace = """
+                        <table class="qr-place"><tr>
+                          <td><div class="place-label">ЗОНА</div><div class="value">%s</div></td>
+                          <td><div class="place-label">РЯД</div><div class="value place-num">%d</div></td>
+                          <td><div class="place-label">МЕСТО</div><div class="value place-num">%d</div></td>
+                        </tr></table>
+                        """.formatted(escape(seat.getZoneName()), row, seat.getChairNumber());
+            } else if (seat.getDisplayRowNumber() != null) {
+                qrPlace = """
+                        <table class="qr-place"><tr>
+                          <td><div class="place-label">РЯД</div><div class="value place-num">%d</div></td>
+                          <td><div class="place-label">МЕСТО</div><div class="value place-num">%d</div></td>
+                        </tr></table>
+                        """.formatted(seat.getDisplayRowNumber(), seat.getChairNumber());
             } else {
                 qrPlace = """
                         <table class="qr-place"><tr>

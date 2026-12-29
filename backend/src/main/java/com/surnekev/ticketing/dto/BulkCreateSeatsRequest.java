@@ -6,6 +6,7 @@ import java.util.List;
 
 public record BulkCreateSeatsRequest(
     @NotNull Long concertId,
+    Long sessionId,
     @NotNull Long categoryId,
     @NotEmpty List<TableSeatsConfig> tables,
     DanceFloorConfig danceFloor

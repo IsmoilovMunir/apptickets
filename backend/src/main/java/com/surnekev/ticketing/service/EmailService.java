@@ -42,6 +42,9 @@ public class EmailService {
     @Value("${mail.from:no-reply@apptickit.ru}")
     private String fromAddress;
 
+    @Value("${mail.enabled:true}")
+    private boolean mailEnabled;
+
     public void sendTickets(Reservation reservation, List<TicketAttachment> attachments, List<Ticket> confirmedTickets) {
         if (attachments == null || attachments.isEmpty()) {
             return;
@@ -93,17 +96,45 @@ public class EmailService {
         }
     }
 
-    private boolean isConfigured() {
+    public boolean isConfigured() {
+        if (!mailEnabled) {
+            return false;
+        }
         if (mailSender instanceof JavaMailSenderImpl impl) {
             return StringUtils.hasText(impl.getHost());
         }
         return true;
     }
 
+    public boolean sendBuyerMail(String recipient, String subject, String body) {
+        if (!StringUtils.hasText(recipient) || !isConfigured()) {
+            return false;
+        }
+        String from = StringUtils.hasText(fromAddress) ? fromAddress : "no-reply@apptickit.ru";
+        try {
+            applyMailTimeouts();
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, false, StandardCharsets.UTF_8.name());
+            helper.setFrom(Objects.requireNonNull(from));
+            helper.setTo(Objects.requireNonNull(recipient));
+            helper.setSubject(Objects.requireNonNull(subject));
+            helper.setText(body, false);
+            mailSender.send(mimeMessage);
+            log.info("Buyer mailing sent to {}", recipient);
+            return true;
+        } catch (Exception ex) {
+            log.error("Failed to send buyer mailing to {}", recipient, ex);
+            return false;
+        }
+    }
+
     private String buildBody(Reservation reservation, List<Ticket> confirmedTickets) {
         String concertTitle = safe(reservation.getConcert().getTitle());
-        String dateTime = reservation.getConcert().getConcertDate() != null
-                ? DATE_TIME_FORMATTER.format(reservation.getConcert().getConcertDate())
+        var sessionStart = reservation.getSession() != null
+                ? reservation.getSession().getStartsAt()
+                : reservation.getConcert().getConcertDate();
+        String dateTime = sessionStart != null
+                ? DATE_TIME_FORMATTER.format(sessionStart)
                 : "Уточняется";
         boolean simpleMode = reservation.getConcert() != null && reservation.getConcert().isSimpleMode();
         boolean tableSeating = reservation.getConcert() != null && reservation.getConcert().isTableSeating();
@@ -151,6 +182,19 @@ public class EmailService {
             builder.append("- Стол ")
                     .append(seat.getTableNumber())
                     .append(System.lineSeparator());
+        } else if (seat.getZoneName() != null && !seat.getZoneName().isBlank()) {
+            builder.append("- ").append(seat.getZoneName())
+                    .append(", ряд ")
+                    .append(seat.getDisplayRowNumber() == null ? seat.getTableNumber() : seat.getDisplayRowNumber())
+                    .append(", место ")
+                    .append(seat.getChairNumber())
+                    .append(System.lineSeparator());
+        } else if (seat.getDisplayRowNumber() != null && seat.getTableNumber() > 0) {
+            builder.append("- Ряд ")
+                    .append(seat.getDisplayRowNumber())
+                    .append(", место ")
+                    .append(seat.getChairNumber())
+                    .append(System.lineSeparator());
         } else {
             builder.append("- Стол ")
                     .append(seat.getTableNumber())
@@ -193,8 +237,11 @@ public class EmailService {
 
     private String buildRefundBody(Reservation reservation, List<Ticket> refundedTickets, String reason) {
         String concertTitle = safe(reservation.getConcert().getTitle());
-        String dateTime = reservation.getConcert().getConcertDate() != null
-                ? DATE_TIME_FORMATTER.format(reservation.getConcert().getConcertDate())
+        var sessionStart = reservation.getSession() != null
+                ? reservation.getSession().getStartsAt()
+                : reservation.getConcert().getConcertDate();
+        String dateTime = sessionStart != null
+                ? DATE_TIME_FORMATTER.format(sessionStart)
                 : "Уточняется";
         boolean simpleMode = reservation.getConcert() != null && reservation.getConcert().isSimpleMode();
         boolean tableSeating = reservation.getConcert() != null && reservation.getConcert().isTableSeating();
@@ -232,6 +279,122 @@ public class EmailService {
                 refundLabel,
                 seats.toString().isBlank() ? "—" + System.lineSeparator() : seats,
                 reasonText);
+    }
+
+    @Value("${scheme-request.email:${mail.from:info@appticket.ru}}")
+    private String schemeRequestEmail;
+
+    @Value("${app.public-url:}")
+    private String publicUrl;
+
+    public record MailAttachment(@NonNull String fileName, @NonNull byte[] data, String contentType) {
+    }
+
+    public void sendSchemeRequestToAdmin(Long requestId, String organizerName, String organizerPhone,
+                                         String organizerEmail, String contactEmail, String title,
+                                         String comment, String concertTitle, List<MailAttachment> attachments) {
+        String recipient = StringUtils.hasText(schemeRequestEmail) ? schemeRequestEmail : fromAddress;
+        if (!StringUtils.hasText(recipient)) {
+            log.warn("Адрес для заявок на схемы не задан, письмо по заявке {} не отправлено", requestId);
+            return;
+        }
+        String link = absoluteLink("/admin/scheme-requests?request=" + requestId);
+        StringBuilder body = new StringBuilder();
+        body.append("Новая заявка на схему зала №").append(requestId).append(".\n\n");
+        body.append("Организатор: ").append(safe(organizerName)).append('\n');
+        body.append("Телефон организатора: ").append(safe(organizerPhone)).append('\n');
+        body.append("Почта организатора: ").append(safe(organizerEmail)).append('\n');
+        body.append("Контактная почта для ответа: ").append(safe(contactEmail)).append('\n');
+        body.append("Название площадки или схемы: ").append(safe(title)).append('\n');
+        if (StringUtils.hasText(concertTitle)) {
+            body.append("Мероприятие: ").append(concertTitle).append('\n');
+        }
+        body.append("\nКомментарий:\n").append(StringUtils.hasText(comment) ? comment : "—").append("\n\n");
+        body.append("Заявка в админке: ").append(link).append('\n');
+        if (attachments != null && !attachments.isEmpty()) {
+            body.append("Вложения: ").append(attachments.size()).append('\n');
+        }
+        sendNotification("scheme-request-" + requestId, recipient,
+                "Новая заявка на схему: " + safe(title), body.toString(),
+                attachments == null ? List.of() : attachments);
+    }
+
+    public void sendSchemeRequestDone(Long requestId, String recipient, String title, String schemeName) {
+        if (!StringUtils.hasText(recipient)) {
+            return;
+        }
+        String body = """
+                Здравствуйте!
+
+                Схема по вашей заявке «%s» готова.
+                Название схемы в библиотеке: %s
+
+                Выберите её в каталоге схем при добавлении мероприятия:
+                %s
+
+                С уважением,
+                команда App Tickit
+                """.formatted(safe(title), safe(schemeName), absoluteLink("/admin/schemes"));
+        sendNotification("scheme-request-" + requestId, recipient,
+                "Схема по заявке «" + safe(title) + "» готова", body, List.of());
+    }
+
+    public void sendSchemeRequestRejected(Long requestId, String recipient, String title, String adminComment) {
+        if (!StringUtils.hasText(recipient)) {
+            return;
+        }
+        String body = """
+                Здравствуйте!
+
+                Заявка на схему «%s» отклонена.
+
+                Комментарий администратора:
+                %s
+
+                С уважением,
+                команда App Tickit
+                """.formatted(safe(title), StringUtils.hasText(adminComment) ? adminComment : "—");
+        sendNotification("scheme-request-" + requestId, recipient,
+                "Заявка на схему «" + safe(title) + "» отклонена", body, List.of());
+    }
+
+    private String absoluteLink(String path) {
+        if (!StringUtils.hasText(publicUrl)) {
+            return path;
+        }
+        String base = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
+        return base + path;
+    }
+
+    private void sendNotification(String reference, String recipient, String subject, String body,
+                                  List<MailAttachment> attachments) {
+        if (!isConfigured()) {
+            log.warn("Почтовый сервер не настроен, уведомление {} для {} не отправлено", reference, recipient);
+            return;
+        }
+        String from = StringUtils.hasText(fromAddress) ? fromAddress : "no-reply@apptickit.ru";
+        List<MailAttachment> files = List.copyOf(attachments);
+        mailExecutor.execute(() -> {
+            try {
+                applyMailTimeouts();
+                MimeMessage mimeMessage = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, !files.isEmpty(), StandardCharsets.UTF_8.name());
+                helper.setFrom(Objects.requireNonNull(from));
+                helper.setTo(Objects.requireNonNull(recipient));
+                helper.setSubject(Objects.requireNonNull(subject));
+                helper.setText(body, false);
+                for (MailAttachment attachment : files) {
+                    String type = StringUtils.hasText(attachment.contentType())
+                            ? attachment.contentType()
+                            : "application/octet-stream";
+                    helper.addAttachment(attachment.fileName(), new ByteArrayResource(attachment.data()), type);
+                }
+                mailSender.send(mimeMessage);
+                log.info("Уведомление {} отправлено на {}", reference, recipient);
+            } catch (Exception ex) {
+                log.error("Не удалось отправить уведомление {} на {}", reference, recipient, ex);
+            }
+        });
     }
 
     private String safe(String value) {

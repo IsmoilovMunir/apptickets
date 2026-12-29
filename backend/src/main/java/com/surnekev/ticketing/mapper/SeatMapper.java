@@ -27,7 +27,10 @@ public class SeatMapper {
                 seat.getPriceOverrideCents(),
                 seat.getStatus(),
                 seat.getBlockedReason(),
-                holdExpiresAt
+                holdExpiresAt,
+                seat.getCategory().getId(),
+                seat.getZoneName(),
+                seat.getDisplayRowNumber()
         );
     }
 }

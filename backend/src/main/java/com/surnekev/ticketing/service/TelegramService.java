@@ -7,6 +7,7 @@ import com.surnekev.ticketing.domain.Seat;
 import com.surnekev.ticketing.domain.Ticket;
 import com.surnekev.ticketing.domain.TelegramLog;
 import com.surnekev.ticketing.repository.TelegramLogRepository;
+import com.surnekev.ticketing.util.OrderNumbers;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -53,6 +54,11 @@ public class TelegramService {
     @Value("${telegram.enabled:true}")
     private boolean telegramEnabled;
 
+    @Value("${telegram.bot-username:appticketbot}")
+    private String botUsername;
+
+    private volatile String resolvedBotUsername;
+
     public void notifyReservationHold(Reservation reservation) {
         if (!isConfigured()) {
             log.debug("Telegram bot token or chat id not configured, skipping notification");
@@ -67,6 +73,22 @@ public class TelegramService {
             payload.put("text", text);
             payload.put("parse_mode", "HTML");
             payload.put("reply_markup", replyMarkup);
+            sendRequest("sendMessage", payload, reservation.getId(), TelegramLog.Direction.OUTBOUND);
+        }
+    }
+
+    public void notifyPaymentReceipt(Reservation reservation) {
+        if (!isConfigured()) {
+            return;
+        }
+        String text = buildReservationText("Чек по заказу загружен", reservation)
+                + receiptHint(reservation)
+                + "\nОткройте заказ в кабинете, сверьте перевод в банке и подтвердите оплату.";
+        for (String chatId : getChatIdsForConcert(reservation.getConcert())) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("chat_id", chatId);
+            payload.put("text", text);
+            payload.put("parse_mode", "HTML");
             sendRequest("sendMessage", payload, reservation.getId(), TelegramLog.Direction.OUTBOUND);
         }
     }
@@ -191,7 +213,7 @@ public class TelegramService {
 
     private Object buildInlineKeyboard(Reservation reservation) {
         Map<String, Object> confirm = new HashMap<>();
-        confirm.put("text", "Подтвердить");
+        confirm.put("text", "Проверить оплату");
         confirm.put("callback_data", "confirm:" + reservation.getId());
 
         Map<String, Object> cancel = new HashMap<>();
@@ -214,6 +236,14 @@ public class TelegramService {
                     if (reservation.getConcert() != null && reservation.getConcert().isTableSeating()) {
                         return "Стол " + seat.getTableNumber();
                     }
+                    if (seat.getZoneName() != null && !seat.getZoneName().isBlank()) {
+                        return seat.getZoneName() + ", ряд "
+                                + (seat.getDisplayRowNumber() == null ? seat.getTableNumber() : seat.getDisplayRowNumber())
+                                + ", место " + seat.getChairNumber();
+                    }
+                    if (seat.getDisplayRowNumber() != null && seat.getTableNumber() > 0) {
+                        return "Ряд " + seat.getDisplayRowNumber() + ", место " + seat.getChairNumber();
+                    }
                     return "Стол " + seat.getTableNumber() + ", место " + seat.getChairNumber();
                 })
                 .collect(Collectors.joining("\n"));
@@ -235,7 +265,7 @@ public class TelegramService {
         
         return """
                 <b>%s</b>
-                ID: %s
+                Номер заказа: %s
                 Клиент: %s (%s)
 
                 %s
@@ -244,13 +274,25 @@ public class TelegramService {
                 Итоговая цена: <b>%s</b>
                 Истекает: %s
                 """.formatted(prefix,
-                reservation.getId(),
+                OrderNumbers.of(reservation.getId()),
                 defaultString(reservation.getBuyerName(), "—"),
                 defaultString(reservation.getBuyerPhone(), "—"),
                 placesLabel,
                 seats,
                 totalPriceFormatted,
                 reservation.getExpiresAt());
+    }
+
+    private String receiptHint(Reservation reservation) {
+        String note = reservation.getPaymentReceiptCheckNote();
+        if (note == null || note.isBlank()) {
+            return "";
+        }
+        return "\nПодсказка по чеку: " + escapeHtml(note) + "\nЭто автоматическая проверка файла, оплату подтверждайте после поступления перевода в банке.";
+    }
+
+    private String escapeHtml(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     public void sendVerificationCode(String username, String verificationCode) {
@@ -388,12 +430,20 @@ public class TelegramService {
      * Подтверждает получение callback_query (убирает индикатор загрузки на кнопке).
      */
     public void answerCallbackQuery(String callbackQueryId) {
+        answerCallbackQuery(callbackQueryId, null);
+    }
+
+    public void answerCallbackQuery(String callbackQueryId, String text) {
         if (!isConfigured() || !StringUtils.hasText(callbackQueryId)) {
             return;
         }
         try {
             Map<String, Object> payload = new HashMap<>();
             payload.put("callback_query_id", callbackQueryId);
+            if (StringUtils.hasText(text)) {
+                payload.put("text", text);
+                payload.put("show_alert", true);
+            }
             restTemplate.postForEntity(apiUrl("answerCallbackQuery"), payload, String.class);
         } catch (Exception ex) {
             log.debug("Failed to answer callback query {}", callbackQueryId, ex);
@@ -403,6 +453,90 @@ public class TelegramService {
     /**
      * Отправляет сообщение в указанный чат (для ответа на команды бота).
      */
+    public boolean sendLoginCode(String chatId, String code) {
+        if (!isConfigured() || !StringUtils.hasText(chatId) || !StringUtils.hasText(code)) {
+            return false;
+        }
+        String text = """
+                🔐 <b>Код входа в кабинет</b>
+
+                Код: <code>%s</code>
+
+                Код действует 5 минут. Если вы не входили в админку, просто проигнорируйте это сообщение.
+                """.formatted(code);
+        try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("chat_id", chatId);
+            payload.put("text", text);
+            payload.put("parse_mode", "HTML");
+            persistLog(TelegramLog.Direction.OUTBOUND, Map.of(
+                    "method", "sendMessage",
+                    "type", "admin_login_code"
+            ));
+            ResponseEntity<String> response = restTemplate.postForEntity(apiUrl("sendMessage"), payload, String.class);
+            return response.getStatusCode().is2xxSuccessful();
+        } catch (Exception ex) {
+            log.error("Failed to send login code to chat {}", chatId, ex);
+            return false;
+        }
+    }
+
+    public String telegramLink(String startPayload) {
+        String username = resolveBotUsername();
+        if (!StringUtils.hasText(username) || !StringUtils.hasText(startPayload)) {
+            return null;
+        }
+        return "https://t.me/" + username + "?start=" + startPayload;
+    }
+
+    public boolean isBotConfigured() {
+        return isConfigured();
+    }
+
+    public String currentWebhookUrl() {
+        if (!isConfigured()) {
+            return "";
+        }
+        try {
+            ResponseEntity<JsonNode> response = restTemplate.getForEntity(apiUrl("getWebhookInfo"), JsonNode.class);
+            JsonNode url = response.getBody() == null ? null : response.getBody().path("result").path("url");
+            return url != null && url.isTextual() ? url.asText() : "";
+        } catch (Exception ex) {
+            log.warn("Failed to read Telegram webhook info: {}", ex.getMessage());
+            return "";
+        }
+    }
+
+    public JsonNode getUpdates(long offset, int timeoutSeconds) {
+        if (!isConfigured()) {
+            return objectMapper.createArrayNode();
+        }
+        String url = apiUrl("getUpdates") + "?timeout=" + timeoutSeconds + (offset > 0 ? "&offset=" + offset : "");
+        ResponseEntity<JsonNode> response = restTemplate.getForEntity(url, JsonNode.class);
+        JsonNode result = response.getBody() == null ? null : response.getBody().path("result");
+        return result == null || result.isMissingNode() ? objectMapper.createArrayNode() : result;
+    }
+
+    public String resolveBotUsername() {
+        if (StringUtils.hasText(resolvedBotUsername)) {
+            return resolvedBotUsername;
+        }
+        if (isConfigured()) {
+            try {
+                ResponseEntity<JsonNode> response = restTemplate.getForEntity(apiUrl("getMe"), JsonNode.class);
+                JsonNode username = response.getBody() == null ? null : response.getBody().path("result").path("username");
+                if (username != null && username.isTextual() && StringUtils.hasText(username.asText())) {
+                    resolvedBotUsername = username.asText();
+                    return resolvedBotUsername;
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to resolve Telegram bot username: {}", ex.getMessage());
+            }
+        }
+        resolvedBotUsername = botUsername;
+        return resolvedBotUsername;
+    }
+
     public void sendMessageToChat(String chatId, String text) {
         if (!isConfigured() || !StringUtils.hasText(chatId)) {
             return;

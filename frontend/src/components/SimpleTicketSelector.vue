@@ -1,5 +1,5 @@
 <template>
-  <div v-if="open" class="modal-backdrop-custom" @click.self="close">
+  <div v-if="open" class="modal-backdrop-custom" @click.self="requestClose">
     <div class="modal-panel simple-ticket-panel p-4">
       <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
@@ -8,7 +8,7 @@
             {{ selectedCategory ? `${selectedCategory.name} — ${formatPrice(selectedCategory.priceCents)} за билет` : 'Выберите категорию билетов' }}
           </p>
         </div>
-        <button class="btn btn-outline-secondary" @click="handleClose">
+        <button class="btn btn-outline-secondary" @click="requestClose">
           <i class="bi bi-x-lg me-1" /> Закрыть
         </button>
       </div>
@@ -103,7 +103,13 @@
               <i class="bi bi-plus-lg"></i>
             </button>
           </div>
-          <small class="text-body-secondary">Один билет — один стул. На бланке будет номер стола. Максимум 10 билетов. Место удерживается 24 часа, пока билет не подтвердят.</small>
+          <small class="text-body-secondary">Один билет — один стул. На бланке будет номер стола. Максимум 10 билетов. Выбранные билеты удерживаются за вами 15 минут, пока вы заполняете данные. После отправки заявки место удерживается до подтверждения менеджером.</small>
+          <div v-if="selectionHoldStore.active" class="d-flex align-items-center gap-2 mt-2">
+            <span class="small">Билеты удерживаются</span>
+            <HoldCountdown />
+          </div>
+          <p v-if="selectionHoldStore.expiredMessage" class="text-danger small mt-2 mb-0">{{ selectionHoldStore.expiredMessage }}</p>
+          <p v-else-if="selectionHoldStore.error" class="text-danger small mt-2 mb-0">{{ selectionHoldStore.error }}</p>
         </div>
 
         <!-- Итого -->
@@ -120,6 +126,16 @@
           v-model:phone="contact.phone"
           v-model:email="contact.email"
         />
+
+        <div class="mb-3">
+          <label class="form-label" for="promoSimple">Промокод</label>
+          <div class="d-flex gap-2">
+            <input id="promoSimple" v-model="promoCode" class="form-control" maxlength="64" placeholder="Если есть" />
+            <button type="button" class="btn btn-outline-secondary" @click="applyPromo">Применить</button>
+          </div>
+          <p v-if="promoMessage" class="text-success small mb-0 mt-1">{{ promoMessage }}</p>
+          <p v-if="promoError" class="text-danger small mb-0 mt-1">{{ promoError }}</p>
+        </div>
 
         <!-- Согласие и кнопка -->
         <div class="form-check mb-3">
@@ -141,17 +157,40 @@
         >
           <span v-if="reservationLoading" class="spinner-border spinner-border-sm me-2"></span>
           Купить {{ selectedQuantity }} {{ ticketText(selectedQuantity) }}
+          <HoldCountdown class="ms-2" />
         </button>
 
-        <p v-if="successMessage" class="text-success mt-3 mb-0">
-          <i class="bi bi-check-circle me-1"></i>{{ successMessage }}
-        </p>
-        <p v-else-if="error" class="text-danger mt-3 mb-0">
+        <p v-if="error" class="text-danger mt-3 mb-0">
           <i class="bi bi-exclamation-circle me-1"></i>{{ error }}
         </p>
         <p v-else class="text-body-secondary small mt-3 mb-0">
-          После отправки менеджер свяжется с вами для подтверждения заказа.
+          После заявки откроется страница оплаты. Дождитесь ответа менеджера: оплату сейчас подтверждают вручную.
         </p>
+      </div>
+    </div>
+
+    <div
+      v-if="showCloseConfirm"
+      class="close-confirm-backdrop"
+      @click.self="showCloseConfirm = false"
+    >
+      <div class="close-confirm" role="dialog" aria-modal="true" aria-labelledby="simple-close-confirm-title">
+        <div class="close-confirm-header">
+          <div class="close-confirm-icon">
+            <i class="bi bi-ticket-perforated"></i>
+          </div>
+          <h3 id="simple-close-confirm-title" class="close-confirm-title">Закрыть покупку билетов?</h3>
+        </div>
+        <div class="close-confirm-body">
+          <p>
+            В корзине {{ selectedQuantity }} {{ ticketText(selectedQuantity) }}.
+            Если закрыть покупку, выбранные билеты освободятся и станут доступны другим покупателям.
+          </p>
+        </div>
+        <div class="close-confirm-actions">
+          <button type="button" class="close-confirm-stay" @click="showCloseConfirm = false">Остаться</button>
+          <button type="button" class="close-confirm-leave" @click="handleClose">Закрыть</button>
+        </div>
       </div>
     </div>
   </div>
@@ -159,19 +198,32 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import type { SeatCategoryWithAvailability } from '../types';
-import { fetchConcertCategoriesWithAvailabilityBySlug, createReservation } from '../services/api';
+import { fetchConcertCategoriesWithAvailabilityBySlug, createReservation, previewPromoCode } from '../services/api';
+import { isEmbedCheckout, paymentPath } from '../utils/paymentPath';
 import ContactFields from './ContactFields.vue';
+import HoldCountdown from './HoldCountdown.vue';
+import { useSelectionHoldStore } from '../stores/selectionHoldStore';
 import { isCompleteRussianPhone, isEmail, normalizeRussianPhone } from '../utils/contact';
 
 const props = defineProps<{
   open: boolean;
   concertId: number;
+  sessionId?: number | null;
   concertSlug: string;
 }>();
 
 const emit = defineEmits(['close']);
 
+const route = useRoute();
+const router = useRouter();
+const selectionHoldStore = useSelectionHoldStore();
+const promoCode = ref('');
+const promoMessage = ref('');
+const promoError = ref('');
+const embedCheckout = computed(() => route.meta.widget === true || route.query.embed === '1' || isEmbedCheckout());
+const restoringSimple = ref(false);
 const loading = ref(false);
 const categories = ref<SeatCategoryWithAvailability[]>([]);
 const selectedCategory = ref<SeatCategoryWithAvailability | null>(null);
@@ -221,7 +273,7 @@ const loadCategories = async () => {
   loading.value = true;
   error.value = null;
   try {
-    categories.value = await fetchConcertCategoriesWithAvailabilityBySlug(props.concertSlug);
+    categories.value = await fetchConcertCategoriesWithAvailabilityBySlug(props.concertSlug, props.sessionId);
   } catch (e) {
     error.value = 'Не удалось загрузить категории';
     categories.value = [];
@@ -254,24 +306,28 @@ const submitReservation = async () => {
   successMessage.value = null;
 
   try {
+    await selectionHoldStore.waitForSync();
+    if (selectionHoldStore.expiredMessage) {
+      error.value = selectionHoldStore.expiredMessage;
+      return;
+    }
     const res = await createReservation({
       concertId: props.concertId,
+      sessionId: props.sessionId,
       categoryQuantities: [{
         categoryId: selectedCategory.value.id,
         quantity: selectedQuantity.value
       }],
       buyerName: contact.value.name.trim(),
       buyerPhone: normalizeRussianPhone(contact.value.phone),
-      buyerEmail: contact.value.email.trim()
+      buyerEmail: contact.value.email.trim(),
+      holdToken: selectionHoldStore.holdToken,
+      promoCode: promoCode.value.trim() || null
     });
+    selectionHoldStore.forgetAfterReservation(props.concertId);
 
-    const reserved = res.seats ?? [];
-    const tables = [...new Set(
-      reserved.filter((seat) => seat.tableNumber > 0).map((seat) => seat.tableNumber)
-    )].sort((a, b) => a - b);
-    const placeText = tables.length > 0 ? ` Стол: ${tables.join(', ')}.` : '';
-    const count = reserved.length > 0 ? reserved.length : selectedQuantity.value;
-    successMessage.value = `Бронь #${res.reservationId} создана: ${count} ${ticketText(count)}.${placeText} В скором времени с вами свяжется менеджер.`;
+    successMessage.value = 'ok';
+    await router.push(paymentPath(res.reservationId, embedCheckout.value));
     
     // Сброс формы после успеха
     setTimeout(() => {
@@ -288,24 +344,127 @@ const submitReservation = async () => {
   }
 };
 
+const applyPromo = async () => {
+  promoMessage.value = '';
+  promoError.value = '';
+  const code = promoCode.value.trim();
+  if (!code) {
+    promoError.value = 'Введите промокод';
+    return;
+  }
+  try {
+    const preview = await previewPromoCode({
+      code,
+      concertId: props.concertId,
+      categoryQuantities: selectedCategory.value
+        ? [{ categoryId: selectedCategory.value.id, quantity: selectedQuantity.value }]
+        : []
+    });
+    promoMessage.value = `${preview.message}: ${Math.round(preview.discountedAmountCents / 100).toLocaleString('ru-RU')} ₽`;
+  } catch (err: unknown) {
+    const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+    promoError.value = message || 'Промокод не подошёл';
+  }
+};
+
+const showCloseConfirm = ref(false);
+
+const requestClose = () => {
+  if (selectedCategory.value && !successMessage.value) {
+    showCloseConfirm.value = true;
+    return;
+  }
+  handleClose();
+};
+
 const handleClose = () => {
+  showCloseConfirm.value = false;
   selectedCategory.value = null;
   selectedQuantity.value = 1;
+  if (!successMessage.value) selectionHoldStore.release(props.concertId);
   emit('close');
 };
 
+watch(
+  () => [selectedCategory.value?.id ?? null, selectedQuantity.value] as const,
+  async ([categoryId, quantity]) => {
+    if (!props.open || restoringSimple.value) return;
+    try {
+      if (categoryId == null) {
+        if (selectionHoldStore.holdToken) await selectionHoldStore.release(props.concertId);
+        return;
+      }
+      await selectionHoldStore.sync(props.concertId, {
+        categoryQuantities: [{ categoryId, quantity: Math.max(1, Number(quantity) || 1) }]
+      });
+    } catch {
+      await loadCategories();
+    }
+  }
+);
+
+watch(
+  () => selectionHoldStore.expiredMessage,
+  (message) => {
+    if (message) selectedCategory.value = null;
+  }
+);
+
 const close = () => emit('close');
+
+const simpleSelectionKey = () => `selection-hold-category:${props.concertId}`;
+
+const rememberSimpleSelection = () => {
+  try {
+    if (selectedCategory.value) {
+      sessionStorage.setItem(simpleSelectionKey(), JSON.stringify({
+        categoryId: selectedCategory.value.id,
+        quantity: selectedQuantity.value
+      }));
+    } else {
+      sessionStorage.removeItem(simpleSelectionKey());
+    }
+  } catch {
+    // Хранилище браузера может быть недоступно.
+  }
+};
+
+watch([selectedCategory, selectedQuantity], () => {
+  if (props.open && selectedCategory.value) rememberSimpleSelection();
+});
+
+const restoreSimpleSelection = async () => {
+  selectionHoldStore.useSession(props.sessionId);
+  const restored = await selectionHoldStore.restore(props.concertId);
+  if (!restored || restored.seatIds.length + restored.danceFloorSeatIds.length === 0) return;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(simpleSelectionKey()) || 'null') as { categoryId: number; quantity: number } | null;
+    if (!saved) return;
+    const category = categories.value.find((item) => item.id === saved.categoryId);
+    if (!category) return;
+    selectedQuantity.value = restored.seatIds.length + restored.danceFloorSeatIds.length || saved.quantity;
+    selectedCategory.value = {
+      ...category,
+      availableCount: category.availableCount + selectedQuantity.value
+    };
+  } catch {
+    // Сохранённый выбор повреждён.
+  }
+};
 
 watch(
   () => [props.open, props.concertSlug],
-  () => {
+  async () => {
     if (props.open && props.concertSlug) {
-      loadCategories();
+      restoringSimple.value = true;
       selectedCategory.value = null;
       selectedQuantity.value = 1;
       consentToProcessing.value = false;
       successMessage.value = null;
       error.value = null;
+      await loadCategories();
+      await restoreSimpleSelection();
+      restoringSimple.value = false;
     }
   },
   { immediate: true }
@@ -372,6 +531,103 @@ watch(
 
 .selected-category-info {
   background: #f8f9fa;
+}
+
+.close-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1090;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(6px);
+}
+
+.close-confirm {
+  width: 100%;
+  max-width: 420px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3);
+}
+
+.close-confirm-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 22px;
+  background: #0b0b0b;
+  border-bottom: 3px solid #dbff06;
+  color: #fff;
+}
+
+.close-confirm-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #dbff06;
+  color: #0b0b0b;
+  font-size: 1.25rem;
+}
+
+.close-confirm-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.close-confirm-body {
+  padding: 20px 22px 8px;
+  color: #30332b;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.close-confirm-body p {
+  margin: 0;
+}
+
+.close-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 16px 22px 22px;
+}
+
+.close-confirm-stay,
+.close-confirm-leave {
+  min-height: 48px;
+  border-radius: 12px;
+  font-weight: 700;
+}
+
+.close-confirm-stay {
+  border: 1px solid #0b0b0b;
+  background: #0b0b0b;
+  color: #fff;
+}
+
+.close-confirm-stay:hover {
+  background: #dbff06;
+  border-color: #dbff06;
+  color: #0b0b0b;
+}
+
+.close-confirm-leave {
+  border: 1px solid #d0d3d6;
+  background: #fff;
+  color: #1f2328;
+}
+
+.close-confirm-leave:hover {
+  border-color: #1f2328;
+  background: #f3f4f5;
 }
 
 /* Mobile responsive */

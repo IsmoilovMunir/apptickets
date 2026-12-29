@@ -14,6 +14,10 @@ public record UpdateOrganizerRequest(
         @Size(max = 255) String contactName,
         @Size(max = 64) String phone,
         @Size(max = 255) String email,
-        Boolean enabled
+        Boolean enabled,
+        @Size(max = 255) String payoutCardHolder,
+        @Size(max = 128) String payoutCardBank,
+        @Size(max = 32) String payoutCardNumber,
+        @Size(max = 500) String tipsLink
 ) {
 }

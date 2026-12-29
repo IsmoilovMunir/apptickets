@@ -4,17 +4,26 @@ import com.surnekev.ticketing.domain.AdminRole;
 import com.surnekev.ticketing.domain.AdminUser;
 import com.surnekev.ticketing.domain.Organizer;
 import com.surnekev.ticketing.dto.CreateOrganizerRequest;
+import com.surnekev.ticketing.dto.CreateOrganizerStaffRequest;
 import com.surnekev.ticketing.dto.OrganizerEventDto;
+import com.surnekev.ticketing.dto.OrganizerStaffDto;
 import com.surnekev.ticketing.dto.OrganizerSummaryDto;
+import com.surnekev.ticketing.dto.PayoutCardDto;
 import com.surnekev.ticketing.dto.UpdateOrganizerRequest;
+import com.surnekev.ticketing.dto.UpdatePaymentAccessRequest;
+import com.surnekev.ticketing.dto.UpdatePayoutCardRequest;
 import com.surnekev.ticketing.repository.AdminUserRepository;
 import com.surnekev.ticketing.repository.ConcertRepository;
 import com.surnekev.ticketing.repository.OrganizerRepository;
 import com.surnekev.ticketing.repository.TicketRepository;
+import com.surnekev.ticketing.util.CardNumbers;
+import com.surnekev.ticketing.util.TipsLinks;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Comparator;
@@ -61,7 +70,35 @@ public class OrganizerService {
                 .organizer(organizer)
                 .build());
 
-        return toSummary(organizer, request.username().trim(), List.of(), Map.of());
+        return get(organizer.getId());
+    }
+
+    @Transactional
+    public OrganizerSummaryDto addStaff(Long organizerId, CreateOrganizerStaffRequest request) {
+        Organizer organizer = organizerRepository.findById(organizerId)
+                .orElseThrow(() -> new IllegalArgumentException("Организатор не найден"));
+        String username = request.username().trim();
+        if (adminUserRepository.findByUsernameIgnoreCase(username).isPresent()) {
+            throw new IllegalArgumentException("Пользователь с таким логином уже существует");
+        }
+        AdminRole role;
+        try {
+            role = AdminRole.valueOf(request.role().trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Укажите роль сотрудника");
+        }
+        if (role != AdminRole.ORGANIZER && role != AdminRole.CHECKIN) {
+            throw new IllegalArgumentException("Сотруднику организатора можно назначить роль организатора или проверки билетов");
+        }
+        adminUserRepository.save(AdminUser.builder()
+                .username(username)
+                .passwordHash(passwordEncoder.encode(request.password()))
+                .roles(Set.of(role))
+                .enabled(true)
+                .createdAt(Instant.now())
+                .organizer(organizer)
+                .build());
+        return get(organizer.getId());
     }
 
     @Transactional
@@ -119,8 +156,97 @@ public class OrganizerService {
         if (request.enabled() != null) {
             organizer.setEnabled(request.enabled());
         }
+        if (request.payoutCardNumber() != null || request.payoutCardHolder() != null || request.payoutCardBank() != null) {
+            applyPayoutCard(organizer, request.payoutCardHolder(), request.payoutCardBank(), request.payoutCardNumber());
+        }
+        if (request.tipsLink() != null) {
+            organizer.setTipsLink(TipsLinks.normalize(request.tipsLink()));
+        }
         organizerRepository.save(organizer);
         return get(organizer.getId());
+    }
+
+    @Transactional
+    public OrganizerSummaryDto updatePaymentAccess(Long id, UpdatePaymentAccessRequest request) {
+        Organizer organizer = organizerRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Организатор не найден"));
+        if (request.payoutCardEnabled() != null) {
+            organizer.setPayoutCardEnabled(request.payoutCardEnabled());
+        }
+        if (request.tipsLinkEnabled() != null) {
+            organizer.setTipsLinkEnabled(request.tipsLinkEnabled());
+        }
+        organizerRepository.save(organizer);
+        return get(organizer.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public PayoutCardDto currentPayoutCard(Long organizerId) {
+        Organizer organizer = organizerRepository.findById(organizerId)
+                .orElseThrow(() -> new IllegalArgumentException("Организатор не найден"));
+        return toPayoutCard(organizer);
+    }
+
+    @Transactional
+    public PayoutCardDto updatePayoutCard(Long organizerId, UpdatePayoutCardRequest request) {
+        Organizer organizer = organizerRepository.findById(organizerId)
+                .orElseThrow(() -> new IllegalArgumentException("Организатор не найден"));
+        if (!organizer.isPayoutCardEnabled() && !organizer.isTipsLinkEnabled()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Способы оплаты пока не подключены администратором");
+        }
+        boolean cardSent = request.holder() != null || request.bank() != null || request.number() != null;
+        if (cardSent) {
+            if (!organizer.isPayoutCardEnabled()) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Оплата по номеру карты не подключена администратором");
+            }
+            applyPayoutCard(organizer, request.holder(), request.bank(), request.number());
+        }
+        if (request.tipsLink() != null) {
+            if (!organizer.isTipsLinkEnabled()) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Оплата через tips.tips не подключена администратором");
+            }
+            organizer.setTipsLink(TipsLinks.normalize(request.tipsLink()));
+        }
+        organizerRepository.save(organizer);
+        return toPayoutCard(organizer);
+    }
+
+    public static void applyPayoutCard(Organizer organizer, String holder, String bank, String number) {
+        String digits = CardNumbers.digits(number);
+        String cardHolder = blankToNullStatic(holder);
+        String cardBank = blankToNullStatic(bank);
+        if (digits == null && cardHolder == null && cardBank == null) {
+            organizer.setPayoutCardHolder(null);
+            organizer.setPayoutCardBank(null);
+            organizer.setPayoutCardNumber(null);
+            return;
+        }
+        if (cardHolder == null) {
+            throw new IllegalArgumentException("Укажите ФИО получателя, как в банке");
+        }
+        if (!CardNumbers.valid(digits)) {
+            throw new IllegalArgumentException("Проверьте номер карты");
+        }
+        organizer.setPayoutCardHolder(cardHolder);
+        organizer.setPayoutCardBank(cardBank);
+        organizer.setPayoutCardNumber(digits);
+    }
+
+    public static PayoutCardDto toPayoutCard(Organizer organizer) {
+        boolean cardEnabled = organizer.isPayoutCardEnabled();
+        String digits = cardEnabled ? organizer.getPayoutCardNumber() : null;
+        String holder = cardEnabled ? organizer.getPayoutCardHolder() : null;
+        boolean configured = digits != null && holder != null;
+        return new PayoutCardDto(
+                holder,
+                cardEnabled ? organizer.getPayoutCardBank() : null,
+                CardNumbers.format(digits),
+                CardNumbers.mask(digits),
+                configured,
+                cardEnabled,
+                organizer.isTipsLinkEnabled(),
+                organizer.isTipsLinkEnabled() ? organizer.getTipsLink() : null
+        );
     }
 
     private AdminUser organizerAccount(Organizer organizer) {
@@ -140,7 +266,8 @@ public class OrganizerService {
                     long[] row = sales.getOrDefault(organizer.getId(), new long[]{0, 0});
                     long events = concertRepository.findByOrganizerIdOrderByConcertDateDesc(organizer.getId()).size();
                     return toSummary(organizer, usernames.get(organizer.getId()), List.of(),
-                            Map.of(organizer.getId(), new long[]{events, row[0], row[1]}));
+                            Map.of(organizer.getId(), new long[]{events, row[0], row[1]}),
+                            staffOf(organizer.getId()));
                 })
                 .toList();
     }
@@ -185,8 +312,29 @@ public class OrganizerService {
                 events.size(),
                 tickets,
                 revenue,
-                events
+                events,
+                staffOf(organizer.getId()),
+                organizer.getPayoutCardHolder(),
+                organizer.getPayoutCardBank(),
+                CardNumbers.format(organizer.getPayoutCardNumber()),
+                CardNumbers.mask(organizer.getPayoutCardNumber()),
+                organizer.isPayoutCardEnabled(),
+                organizer.isTipsLinkEnabled(),
+                organizer.getTipsLink()
         );
+    }
+
+    private List<OrganizerStaffDto> staffOf(Long organizerId) {
+        return adminUserRepository.findByOrganizerId(organizerId).stream()
+                .sorted(Comparator.comparing(AdminUser::getUsername, String.CASE_INSENSITIVE_ORDER))
+                .map(user -> new OrganizerStaffDto(
+                        user.getId(),
+                        user.getUsername(),
+                        user.getRoles() == null ? Set.of() : user.getRoles(),
+                        user.isEnabled(),
+                        user.getCreatedAt()
+                ))
+                .toList();
     }
 
     private Map<Long, long[]> salesByOrganizer() {
@@ -211,7 +359,7 @@ public class OrganizerService {
     }
 
     private OrganizerSummaryDto toSummary(Organizer organizer, String username, List<OrganizerEventDto> events,
-                                          Map<Long, long[]> packed) {
+                                          Map<Long, long[]> packed, List<OrganizerStaffDto> staff) {
         long[] row = packed.get(organizer.getId());
         long eventsCount = row == null ? events.size() : row[0];
         long tickets = row == null ? 0 : row[1];
@@ -232,11 +380,23 @@ public class OrganizerService {
                 eventsCount,
                 tickets,
                 revenue,
-                events
+                events,
+                staff,
+                organizer.getPayoutCardHolder(),
+                organizer.getPayoutCardBank(),
+                CardNumbers.format(organizer.getPayoutCardNumber()),
+                CardNumbers.mask(organizer.getPayoutCardNumber()),
+                organizer.isPayoutCardEnabled(),
+                organizer.isTipsLinkEnabled(),
+                organizer.getTipsLink()
         );
     }
 
     private String blankToNull(String value) {
+        return blankToNullStatic(value);
+    }
+
+    private static String blankToNullStatic(String value) {
         if (value == null || value.isBlank()) {
             return null;
         }

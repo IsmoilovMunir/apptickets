@@ -6,7 +6,9 @@ import com.surnekev.ticketing.security.NoOpRateLimitFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -21,6 +23,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -64,9 +67,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/concerts/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/reservations").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/checkin", "/api/checkin/preview").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/reservations/*/payment").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/reservations/*/payment/tips-qr").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/reservations/*/payment").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/reservations/*/payment/receipt").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/promo-codes/preview").permitAll()
+                        .requestMatchers("/api/concerts/*/selection-holds").permitAll()
+                        .requestMatchers("/api/checkin", "/api/checkin/**").hasAnyRole("ADMIN", "MANAGER", "CHECKIN", "ORGANIZER")
                         .requestMatchers(HttpMethod.POST, "/api/partner-request").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login/verify", "/api/auth/login/resend").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/login/challenge/*").permitAll()
                         .requestMatchers("/api/telegram/webhook").permitAll()
                         // Публичный доступ к загруженным файлам (схемы, афиши)
                         .requestMatchers("/uploads/**").permitAll();
@@ -78,6 +89,20 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "MANAGER", "CHECKIN", "ORGANIZER")
                         .anyRequest().authenticated();
                 })
+                .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, authException) -> {
+                    // Запрос без действующего токена, в том числе с истёкшим,
+                    // получает 401, чтобы интерфейс вернул пользователя ко входу.
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                    response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"Сессия истекла или требуется вход. Войдите снова\"}");
+                })
+                .accessDeniedHandler((request, response, accessDeniedException) -> {
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                    response.getWriter().write("{\"code\":\"FORBIDDEN\",\"message\":\"Недостаточно прав для этого действия\"}");
+                }))
                 .addFilterBefore(rateLimitFilterToUse, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

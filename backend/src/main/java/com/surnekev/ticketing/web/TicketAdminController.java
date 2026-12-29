@@ -44,7 +44,7 @@ public class TicketAdminController {
     public TicketDto confirmTicket(@PathVariable UUID id, Authentication authentication) {
         concertAccess.assertCanManageTicket(id);
         reservationService.confirmTickets(List.of(id), authentication.getName());
-        return ticketService.toDto(ticketService.getTicket(id));
+        return ticketService.getTicketDto(id);
     }
 
     @PostMapping("/{id}/cancel")
@@ -54,7 +54,7 @@ public class TicketAdminController {
         concertAccess.assertCanManageTicket(id);
         String reason = request != null && request.reason() != null ? request.reason() : "ticket cancel";
         reservationService.cancelTickets(List.of(id), authentication.getName(), reason, false);
-        return ticketService.toDto(ticketService.getTicket(id));
+        return ticketService.getTicketDto(id);
     }
 
     @PostMapping("/confirm")
@@ -62,7 +62,7 @@ public class TicketAdminController {
                                           Authentication authentication) {
         request.ticketIds().forEach(concertAccess::assertCanManageTicket);
         reservationService.confirmTickets(request.ticketIds(), authentication.getName());
-        return toDtos(request.ticketIds());
+        return ticketService.getTicketDtos(request.ticketIds());
     }
 
     @PostMapping("/cancel")
@@ -71,7 +71,7 @@ public class TicketAdminController {
         request.ticketIds().forEach(concertAccess::assertCanManageTicket);
         String reason = request.reason() != null ? request.reason() : "ticket cancel";
         reservationService.cancelTickets(request.ticketIds(), authentication.getName(), reason, false);
-        return toDtos(request.ticketIds());
+        return ticketService.getTicketDtos(request.ticketIds());
     }
 
     @PostMapping("/{id}/refund")
@@ -83,7 +83,7 @@ public class TicketAdminController {
                 ? request.get("reason") 
                 : "ticket refund";
         reservationService.refundTickets(List.of(id), authentication.getName(), reason);
-        return ticketService.toDto(ticketService.getTicket(id));
+        return ticketService.getTicketDto(id);
     }
 
     @PostMapping("/refund")
@@ -92,7 +92,7 @@ public class TicketAdminController {
         request.ticketIds().forEach(concertAccess::assertCanManageTicket);
         String reason = request.reason() != null ? request.reason() : "ticket refund";
         reservationService.refundTickets(request.ticketIds(), authentication.getName(), reason);
-        return toDtos(request.ticketIds());
+        return ticketService.getTicketDtos(request.ticketIds());
     }
 
     @GetMapping("/search")
@@ -111,6 +111,8 @@ public class TicketAdminController {
         return ticketService.getUsedTickets();
     }
 
+
+
     /**
      * Вернуть билет из статуса USED обратно в SOLD (только для админа)
      */
@@ -118,14 +120,6 @@ public class TicketAdminController {
     @PreAuthorize("hasRole('ADMIN')")
     public TicketDto revertTicketStatus(@PathVariable UUID id, Authentication authentication) {
         return ticketService.revertTicketStatus(id, authentication.getName());
-    }
-
-    private List<TicketDto> toDtos(List<UUID> ticketIds) {
-        return ticketIds.stream()
-                .distinct()
-                .map(ticketService::getTicket)
-                .map(ticketService::toDto)
-                .toList();
     }
 }
 

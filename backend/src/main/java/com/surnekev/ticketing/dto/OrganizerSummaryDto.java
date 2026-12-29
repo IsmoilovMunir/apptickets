@@ -15,6 +15,14 @@ public record OrganizerSummaryDto(
         long eventsCount,
         long ticketsSold,
         long revenueCents,
-        List<OrganizerEventDto> events
+        List<OrganizerEventDto> events,
+        List<OrganizerStaffDto> staff,
+        String payoutCardHolder,
+        String payoutCardBank,
+        String payoutCardNumber,
+        String payoutCardMasked,
+        boolean payoutCardEnabled,
+        boolean tipsLinkEnabled,
+        String tipsLink
 ) {
 }

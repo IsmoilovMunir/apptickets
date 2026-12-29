@@ -3,6 +3,7 @@ package com.surnekev.ticketing.web;
 import com.surnekev.ticketing.dto.ConcertDto;
 import com.surnekev.ticketing.dto.CreateConcertRequest;
 import com.surnekev.ticketing.dto.UpdateConcertRequest;
+import com.surnekev.ticketing.service.ConcertSchemeService;
 import com.surnekev.ticketing.service.ConcertService;
 import com.surnekev.ticketing.service.FileUploadService;
 import jakarta.validation.Valid;
@@ -24,6 +25,7 @@ public class AdminConcertController {
 
     private final ConcertService concertService;
     private final FileUploadService fileUploadService;
+    private final ConcertSchemeService concertSchemeService;
 
     @GetMapping
     public ResponseEntity<List<ConcertDto>> getAllConcerts() {
@@ -68,7 +70,7 @@ public class AdminConcertController {
     @PostMapping("/upload/scheme")
     public ResponseEntity<Map<String, String>> uploadScheme(@RequestParam("file") MultipartFile file) {
         try {
-            String url = fileUploadService.uploadFile(file, "schemes");
+            String url = concertSchemeService.storeUploadedScheme(file);
             return ResponseEntity.ok(Map.of("url", url));
         } catch (IOException e) {
             return ResponseEntity.internalServerError()

@@ -1,8 +1,10 @@
 package com.surnekev.ticketing.web;
 
 import com.surnekev.ticketing.dto.CreateOrganizerRequest;
+import com.surnekev.ticketing.dto.CreateOrganizerStaffRequest;
 import com.surnekev.ticketing.dto.OrganizerSummaryDto;
 import com.surnekev.ticketing.dto.UpdateOrganizerRequest;
+import com.surnekev.ticketing.dto.UpdatePaymentAccessRequest;
 import com.surnekev.ticketing.service.OrganizerService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -43,5 +45,15 @@ public class OrganizerController {
     @PutMapping("/{id}")
     public OrganizerSummaryDto update(@PathVariable Long id, @RequestBody @Valid UpdateOrganizerRequest request) {
         return organizerService.update(id, request);
+    }
+
+    @PutMapping("/{id}/payment-access")
+    public OrganizerSummaryDto updatePaymentAccess(@PathVariable Long id, @RequestBody UpdatePaymentAccessRequest request) {
+        return organizerService.updatePaymentAccess(id, request);
+    }
+
+    @PostMapping("/{id}/staff")
+    public OrganizerSummaryDto addStaff(@PathVariable Long id, @RequestBody @Valid CreateOrganizerStaffRequest request) {
+        return organizerService.addStaff(id, request);
     }
 }

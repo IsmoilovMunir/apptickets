@@ -14,7 +14,10 @@ public record SeatDto(
         Integer priceOverrideCents,
         SeatStatus status,
         String blockedReason,
-        Instant holdExpiresAt
+        Instant holdExpiresAt,
+        Long categoryId,
+        String zoneName,
+        Integer displayRowNumber
 ) {
 }
 

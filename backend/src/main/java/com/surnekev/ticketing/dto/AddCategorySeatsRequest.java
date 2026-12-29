@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
  */
 public record AddCategorySeatsRequest(
         @NotNull Long concertId,
+        Long sessionId,
         @NotNull Long categoryId,
         @NotNull @Min(1) Integer quantity
 ) {}

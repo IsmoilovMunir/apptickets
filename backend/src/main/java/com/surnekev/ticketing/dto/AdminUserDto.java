@@ -11,7 +11,10 @@ public record AdminUserDto(
         String username,
         Set<AdminRole> roles,
         boolean enabled,
-        Instant createdAt
+        Instant createdAt,
+        Long organizerId,
+        String organizerName,
+        boolean telegramLinked
 ) {
 }
 

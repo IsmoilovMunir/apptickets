@@ -1,6 +1,6 @@
 <template>
-  <div class="app-shell">
-    <header class="app-navbar navbar navbar-expand-lg">
+  <div class="app-shell" :class="{ 'app-shell--embed': !showSiteChrome && (route.meta.embed || route.query.embed === '1') }">
+    <header v-if="showSiteChrome" class="app-navbar navbar navbar-expand-lg">
       <div class="container">
         <RouterLink class="navbar-brand fw-semibold d-flex align-items-center" to="/">
           <img :src="logoImg" alt="App Ticket" class="logo-img" />
@@ -14,7 +14,7 @@
     <main class="flex-grow-1">
       <RouterView :key="route.fullPath" />
     </main>
-    <footer class="py-4 border-top bg-body-tertiary footer-with-menu">
+    <footer v-if="showSiteChrome" class="py-4 border-top bg-body-tertiary footer-with-menu">
       <div class="container text-center small text-body-secondary">
         <div>© {{ new Date().getFullYear() }}. Все права защищены.</div>
         <div class="mt-2">
@@ -34,10 +34,14 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import logoImg from '@/assets/logo.svg';
 
 const route = useRoute();
+const showSiteChrome = computed(() =>
+  !route.meta.fullscreen && !route.meta.adminShell && !route.meta.checkinShell && !route.meta.embed && route.query.embed !== '1'
+);
 </script>
 
 <style scoped>
@@ -45,6 +49,10 @@ const route = useRoute();
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+.app-shell--embed {
+  min-height: auto;
 }
 .app-navbar {
   background-color: #000;

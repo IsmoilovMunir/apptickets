@@ -1,13 +1,10 @@
 package com.surnekev.ticketing.service;
 
-import com.surnekev.ticketing.domain.CheckinResult;
 import com.surnekev.ticketing.domain.Concert;
 import com.surnekev.ticketing.domain.Reservation;
 import com.surnekev.ticketing.domain.Seat;
 import com.surnekev.ticketing.domain.Ticket;
 import com.surnekev.ticketing.domain.TicketStatus;
-import com.surnekev.ticketing.dto.CheckinResponse;
-import com.surnekev.ticketing.dto.SeatDto;
 import com.surnekev.ticketing.dto.TicketDto;
 import com.surnekev.ticketing.mapper.SeatMapper;
 import com.surnekev.ticketing.repository.TicketRepository;
@@ -17,10 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
-import java.util.Locale;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +32,7 @@ public class TicketService {
     private final TicketPdfService ticketPdfService;
     private final EmailService emailService;
     private final ConcertAccess concertAccess;
+    private final PaymentReviewService paymentReviewService;
 
     public void createDraftTickets(Reservation reservation) {
         if (ticketRepository.countByReservationId(reservation.getId()) > 0) {
@@ -155,121 +150,61 @@ public class TicketService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public Ticket getTicket(UUID ticketId) {
         return ticketRepository.findDetailedById(ticketId)
                 .orElseThrow(() -> new IllegalArgumentException("Ticket not found"));
     }
 
-    /**
-     * Предварительная проверка билета без изменения его статуса
-     */
     @Transactional(readOnly = true)
-    public CheckinResponse previewCheckIn(String token) {
-        var ticket = ticketRepository.findByTicketToken(token).orElse(null);
-        if (ticket == null) {
-            return new CheckinResponse(CheckinResult.INVALID, null, null, null);
-        }
-
-        if (ticket.getStatus() == TicketStatus.CANCELLED) {
-            return new CheckinResponse(CheckinResult.INVALID, ticket.getBuyerName(),
-                    seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
-        }
-
-        if (ticket.getStatus() == TicketStatus.RESERVED) {
-            return new CheckinResponse(CheckinResult.INVALID, ticket.getBuyerName(),
-                    seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
-        }
-
-        if (ticket.getStatus() == TicketStatus.USED) {
-            return new CheckinResponse(CheckinResult.DUPLICATE, ticket.getBuyerName(),
-                    seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
-        }
-
-        if (ticket.getStatus() != TicketStatus.SOLD) {
-            return new CheckinResponse(CheckinResult.INVALID, ticket.getBuyerName(),
-                    seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
-        }
-
-        ensureGuestEntryOpen(ticket);
-
-        // Билет валиден и готов к регистрации, но статус не меняем
-        SeatDto seatDto = seatMapper.toDto(ticket.getSeat(), null);
-        return new CheckinResponse(CheckinResult.APPROVED, ticket.getBuyerName(), seatDto, ticket.getCheckedInAt());
+    public TicketDto getTicketDto(UUID ticketId) {
+        return toDto(getTicket(ticketId));
     }
 
-    @Transactional
-    public CheckinResponse checkIn(String token, String operator) {
-        var ticket = ticketRepository.findByTicketToken(token).orElse(null);
-        if (ticket == null) {
-            return new CheckinResponse(CheckinResult.INVALID, null, null, null);
-        }
-
-        if (ticket.getStatus() == TicketStatus.CANCELLED) {
-            return new CheckinResponse(CheckinResult.INVALID, ticket.getBuyerName(),
-                    seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
-        }
-
-        if (ticket.getStatus() == TicketStatus.RESERVED) {
-            return new CheckinResponse(CheckinResult.INVALID, ticket.getBuyerName(),
-                    seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
-        }
-
-        if (ticket.getStatus() == TicketStatus.USED) {
-            return new CheckinResponse(CheckinResult.DUPLICATE, ticket.getBuyerName(),
-                    seatMapper.toDto(ticket.getSeat(), null), ticket.getCheckedInAt());
-        }
-
-        if (ticket.getStatus() != TicketStatus.SOLD) {
-            throw new IllegalStateException("Ticket not eligible for check-in");
-        }
-
-        ensureGuestEntryOpen(ticket);
-
-        ticket.setStatus(TicketStatus.USED);
-        ticket.setCheckedInAt(Instant.now());
-        ticket.setCheckedInBy(operator);
-        ticketRepository.save(ticket);
-        SeatDto seatDto = seatMapper.toDto(ticket.getSeat(), null);
-        return new CheckinResponse(CheckinResult.APPROVED, ticket.getBuyerName(), seatDto, ticket.getCheckedInAt());
+    @Transactional(readOnly = true)
+    public List<TicketDto> getTicketDtos(List<UUID> ticketIds) {
+        return ticketIds.stream()
+                .distinct()
+                .map(this::getTicketDto)
+                .toList();
     }
 
-    private void ensureGuestEntryOpen(Ticket ticket) {
-        if (ticket.getSeat() == null || ticket.getSeat().getConcert() == null) {
-            return;
-        }
-        Concert concert = ticket.getSeat().getConcert();
-        Instant opensAt = concert.getGuestStartTime();
-        boolean guestDoors = opensAt != null;
-        if (opensAt == null) {
-            opensAt = concert.getEventStartTime();
-        }
-        if (opensAt == null) {
-            opensAt = concert.getConcertDate();
-        }
-        if (opensAt == null || !Instant.now().isBefore(opensAt)) {
-            return;
-        }
-        String when = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.forLanguageTag("ru"))
-                .withZone(ZoneId.of("Europe/Moscow"))
-                .format(opensAt);
-        String message = guestDoors
-                ? "Запуск гостей ещё не начался. Вход с " + when
-                : "Мероприятие ещё не началось. Начало в " + when;
-        throw new IllegalArgumentException(message);
-    }
-
+    @Transactional(readOnly = true)
     public TicketDto toDto(Ticket ticket) {
+        Reservation reservation = ticket.getReservation();
+        Concert concert = reservation != null ? reservation.getConcert() : null;
+        if (concert == null && ticket.getSeat() != null) {
+            concert = ticket.getSeat().getConcert();
+        }
         return new TicketDto(
                 ticket.getId(),
-                ticket.getReservation().getId(),
+                reservation != null ? reservation.getId() : null,
                 ticket.getStatus(),
                 seatMapper.toDto(ticket.getSeat(), null),
                 ticket.getBuyerName(),
                 ticket.getBuyerPhone(),
                 ticket.getQrCodeUrl(),
                 ticket.getIssuedAt(),
-                ticket.getCheckedInAt()
+                ticket.getCheckedInAt(),
+                concert != null ? concert.getId() : null,
+                concert != null ? concert.getTitle() : null,
+                reservation != null ? reservation.getBuyerEmail() : null,
+                reservation != null && reservation.getPaymentStatus() != null ? reservation.getPaymentStatus().name() : inferredPayment(ticket),
+                reservation != null && reservation.getPaymentMethod() != null ? reservation.getPaymentMethod().name() : null,
+                reservation != null ? reservation.getPaymentAmountCents() : null,
+                reservation != null ? reservation.getPaidAt() : null,
+                PaymentReceiptService.receiptAccepted(reservation),
+                reservation != null && reservation.getBankMatchedAt() != null,
+                paymentReviewService.confirmAllowed(reservation)
         );
+    }
+
+    private String inferredPayment(Ticket ticket) {
+        return switch (ticket.getStatus()) {
+            case SOLD, USED -> "PAID";
+            case CANCELLED -> "CANCELLED";
+            default -> "AWAITING";
+        };
     }
 
     /**

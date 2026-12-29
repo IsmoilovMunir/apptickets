@@ -46,6 +46,38 @@ public class ConcertAccess {
         return roles.contains(AdminRole.ADMIN) || roles.contains(AdminRole.MANAGER);
     }
 
+    public boolean canCheckIn(AdminUser user) {
+        Set<AdminRole> roles = user.getRoles() == null ? Set.of() : user.getRoles();
+        return roles.contains(AdminRole.ADMIN)
+                || roles.contains(AdminRole.MANAGER)
+                || roles.contains(AdminRole.CHECKIN)
+                || roles.contains(AdminRole.ORGANIZER);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminUser requireCheckinUser() {
+        AdminUser user = currentUser();
+        if (!canCheckIn(user)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Нет доступа к проверке билетов");
+        }
+        if (!isPlatformStaff(user) && user.getOrganizer() == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Учётная запись не привязана к организатору");
+        }
+        return user;
+    }
+
+    public boolean canCheckInConcert(AdminUser user, Concert concert) {
+        if (concert == null) {
+            return false;
+        }
+        if (isPlatformStaff(user)) {
+            return true;
+        }
+        return user.getOrganizer() != null
+                && concert.getOrganizer() != null
+                && user.getOrganizer().getId().equals(concert.getOrganizer().getId());
+    }
+
     /**
      * Идентификатор организатора, если текущий пользователь видит только свои мероприятия.
      * Для администратора и менеджера платформы возвращает null.

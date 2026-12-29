@@ -58,6 +58,9 @@ public class Concert {
     @Column(name = "venue_lon")
     private Double venueLon;
 
+    @Column(name = "venue_id")
+    private Long venueId;
+
     @Column(name = "currency")
     private String currency;
 
@@ -72,6 +75,14 @@ public class Concert {
 
     @Column(name = "sales_scheme_url", columnDefinition = "TEXT")
     private String salesSchemeUrl;
+
+    /** Схема библиотеки, из которой скопирован SVG мероприятия. */
+    @Column(name = "scheme_id")
+    private Long schemeId;
+
+    /** Версия схемы библиотеки на момент копирования в мероприятие. */
+    @Column(name = "scheme_version")
+    private Integer schemeVersion;
 
     @Column(name = "simple_mode", nullable = false)
     @Builder.Default

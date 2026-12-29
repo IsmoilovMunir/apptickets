@@ -22,7 +22,10 @@ public record ConcertDto(
         Integer minTicketPriceCents,
         boolean simpleMode,
         String telegramManagerChatIds,
-        boolean published
+        boolean published,
+        Long schemeId,
+        Integer schemeVersion,
+        Long venueId
 ) {
 }
 

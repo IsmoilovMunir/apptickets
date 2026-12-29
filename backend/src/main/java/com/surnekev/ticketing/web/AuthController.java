@@ -1,10 +1,11 @@
 package com.surnekev.ticketing.web;
 
-import com.surnekev.ticketing.domain.AdminUser;
 import com.surnekev.ticketing.dto.AuthRequest;
 import com.surnekev.ticketing.dto.AuthResponse;
-import com.surnekev.ticketing.repository.AdminUserRepository;
-import com.surnekev.ticketing.security.JwtService;
+import com.surnekev.ticketing.dto.LoginChallengeRequest;
+import com.surnekev.ticketing.dto.LoginChallengeResponse;
+import com.surnekev.ticketing.dto.LoginVerifyRequest;
+import com.surnekev.ticketing.service.AdminLoginService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -15,16 +16,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -34,51 +31,55 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
-    private final JwtService jwtService;
     private final RedisTemplate<String, String> redisTemplate;
-    private final AdminUserRepository adminUserRepository;
+    private final AdminLoginService adminLoginService;
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@RequestBody @Valid AuthRequest request, 
-                                              HttpServletRequest httpRequest) {
+    public ResponseEntity<LoginChallengeResponse> login(@RequestBody @Valid AuthRequest request,
+                                                        HttpServletRequest httpRequest) {
         try {
-            Authentication authentication = authenticationManager.authenticate(
+            authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.username(), request.password()));
 
-            // Успешный логин - сбрасываем счетчик попыток
             try {
-            String clientIp = getClientIp(httpRequest);
-            String key = "rate_limit:login:" + clientIp;
-            redisTemplate.delete(key);
+                String clientIp = getClientIp(httpRequest);
+                String key = "rate_limit:login:" + clientIp;
+                redisTemplate.delete(key);
             } catch (Exception e) {
-                // Если Redis недоступен, логируем предупреждение и продолжаем работу
                 log.warn("Redis unavailable for clearing rate limit: {}", e.getMessage());
             }
 
-            List<String> roles = authentication.getAuthorities().stream()
-                    .map(GrantedAuthority::getAuthority)
-                    .toList();
-            AdminUser user = adminUserRepository.findWithOrganizerByUsername(authentication.getName())
-                    .orElseThrow(() -> new BadCredentialsException("User not found"));
-            Long organizerId = user.getOrganizer() != null ? user.getOrganizer().getId() : null;
-            String organizerName = user.getOrganizer() != null ? user.getOrganizer().getName() : null;
-
-            Map<String, Object> claims = new HashMap<>();
-            claims.put("roles", roles);
-            if (organizerId != null) {
-                claims.put("organizerId", organizerId);
-                claims.put("organizerName", organizerName);
-            }
-
-            String token = jwtService.generateToken(authentication.getName(), claims);
-            log.info("Successful login for user: {}", request.username());
-            return ResponseEntity.ok(new AuthResponse(token, jwtService.getTtlSeconds(), roles, organizerId, organizerName));
+            LoginChallengeResponse challenge = adminLoginService.startChallenge(request.username());
+            log.info("Login challenge started for user: {}", request.username());
+            return ResponseEntity.ok(challenge);
         } catch (BadCredentialsException e) {
             log.warn("Failed login attempt for user: {} from IP: {}", request.username(), getClientIp(httpRequest));
             throw e;
         }
     }
-    
+
+    @GetMapping("/login/challenge/{challengeId}")
+    public ResponseEntity<LoginChallengeResponse> challengeStatus(@PathVariable String challengeId) {
+        return ResponseEntity.ok(adminLoginService.challengeStatus(challengeId));
+    }
+
+    @PostMapping("/login/resend")
+    public ResponseEntity<LoginChallengeResponse> resend(@RequestBody @Valid LoginChallengeRequest request) {
+        return ResponseEntity.ok(adminLoginService.resendCode(request.challengeId()));
+    }
+
+    @PostMapping("/login/verify")
+    public ResponseEntity<AuthResponse> verify(@RequestBody @Valid LoginVerifyRequest request,
+                                               HttpServletRequest httpRequest) {
+        AuthResponse response = adminLoginService.verifyCode(request.challengeId(), request.code());
+        try {
+            redisTemplate.delete("rate_limit:login:" + getClientIp(httpRequest));
+        } catch (Exception e) {
+            log.warn("Redis unavailable for clearing rate limit: {}", e.getMessage());
+        }
+        return ResponseEntity.ok(response);
+    }
+
     private String getClientIp(HttpServletRequest request) {
         String xForwardedFor = request.getHeader("X-Forwarded-For");
         if (xForwardedFor != null && !xForwardedFor.isEmpty()) {
@@ -91,4 +92,3 @@ public class AuthController {
         return request.getRemoteAddr();
     }
 }
-

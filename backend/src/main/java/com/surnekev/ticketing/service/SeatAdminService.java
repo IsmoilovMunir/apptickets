@@ -1,5 +1,6 @@
 package com.surnekev.ticketing.service;
 
+import com.surnekev.ticketing.domain.ActionKind;
 import com.surnekev.ticketing.domain.Concert;
 import com.surnekev.ticketing.domain.Seat;
 import com.surnekev.ticketing.domain.SeatCategory;
@@ -42,6 +43,8 @@ public class SeatAdminService {
     private final ConcertRepository concertRepository;
     private final EntityManager entityManager;
     private final ConcertAccess concertAccess;
+    private final ConcertSessionService concertSessionService;
+    private final ActionLogService actionLogService;
 
     @Transactional(readOnly = true)
     public List<SeatCategoryDto> listCategories() {
@@ -76,6 +79,8 @@ public class SeatAdminService {
     public SeatCategoryDto updateCategory(Long id, SeatCategoryUpdateRequest request) {
         SeatCategory category = seatCategoryRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Seat category not found"));
+        int previousPrice = category.getPriceCents();
+        String previousName = category.getName();
         category.setName(request.name());
         if (request.priceCents() != null) {
             category.setPriceCents(request.priceCents());
@@ -92,6 +97,16 @@ public class SeatAdminService {
         // Перезагружаем категорию из БД, чтобы получить актуальные данные
         SeatCategory updatedCategory = seatCategoryRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Seat category not found after update"));
+        if (request.priceCents() != null && request.priceCents() != previousPrice) {
+            actionLogService.record(
+                    actionLogService.currentActor(),
+                    ActionKind.PRICE_CHANGE,
+                    null,
+                    "category",
+                    String.valueOf(id),
+                    "Цена категории «" + previousName + "»: " + money(previousPrice) + " → " + money(updatedCategory.getPriceCents())
+            );
+        }
         return toDto(updatedCategory);
     }
 
@@ -100,7 +115,7 @@ public class SeatAdminService {
         Long resolvedConcertId = resolveConcertId(concertId);
         // Очищаем контекст persistence, чтобы избежать устаревших данных категорий/мест
         entityManager.clear();
-        List<Seat> seats = seatRepository.findByConcertIdOrderByTableNumberAscChairNumberAsc(resolvedConcertId);
+        List<Seat> seats = sessionSeats(resolvedConcertId, null);
         Map<Integer, List<Seat>> grouped = seats.stream()
                 .collect(Collectors.groupingBy(Seat::getTableNumber, Collectors.toCollection(ArrayList::new)));
         return grouped.entrySet().stream()
@@ -114,7 +129,9 @@ public class SeatAdminService {
         Long concertId = resolveConcertId(request.concertId());
         SeatCategory category = seatCategoryRepository.findById(request.seatCategoryId())
                 .orElseThrow(() -> new IllegalArgumentException("Seat category not found"));
-        List<Seat> seats = seatRepository.findByConcertIdAndTableNumberIn(concertId, request.tableNumbers());
+        List<Seat> seats = sessionSeats(concertId, request.sessionId()).stream()
+                .filter(seat -> request.tableNumbers().contains(seat.getTableNumber()))
+                .toList();
         if (seats.isEmpty()) {
             throw new IllegalArgumentException("No seats found for provided tables");
         }
@@ -123,6 +140,15 @@ public class SeatAdminService {
             seat.setPriceOverrideCents(null);
         });
         seatRepository.saveAll(seats);
+        Concert concert = concertRepository.findById(concertId).orElse(null);
+        actionLogService.record(
+                actionLogService.currentActor(),
+                ActionKind.PRICE_CHANGE,
+                concert,
+                "tables",
+                request.tableNumbers().stream().map(String::valueOf).collect(Collectors.joining(",")),
+                "Столам назначена категория «" + category.getName() + "» (" + money(category.getPriceCents()) + "), мест: " + seats.size()
+        );
     }
 
     @Transactional
@@ -142,13 +168,17 @@ public class SeatAdminService {
         } else {
             // Переопределение цены для стола/места
             Long concertId = resolveConcertId(request.concertId());
+            List<Seat> sessionSeats = sessionSeats(concertId, request.sessionId());
         if (request.chairNumber() != null) {
-            Seat seat = seatRepository.findByConcertIdAndTableNumberAndChairNumber(
-                    concertId, request.tableNumber(), request.chairNumber())
+            Seat seat = sessionSeats.stream()
+                    .filter(item -> item.getTableNumber() == request.tableNumber() && item.getChairNumber() == request.chairNumber())
+                    .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Seat not found for provided coordinates"));
             seats = List.of(seat);
         } else {
-            seats = seatRepository.findByConcertIdAndTableNumber(concertId, request.tableNumber());
+            seats = sessionSeats.stream()
+                    .filter(item -> item.getTableNumber() == request.tableNumber())
+                    .toList();
         }
         if (seats.isEmpty()) {
             throw new IllegalArgumentException("No seats found for provided table");
@@ -156,6 +186,19 @@ public class SeatAdminService {
         seats.forEach(seat -> seat.setPriceOverrideCents(request.priceCents()));
         }
         seatRepository.saveAll(seats);
+        Seat first = seats.get(0);
+        String place = seats.size() == 1
+                ? "место " + first.getTableNumber() + "-" + first.getChairNumber()
+                : "стол " + first.getTableNumber() + ", мест: " + seats.size();
+        String price = request.priceCents() == null ? "по категории" : money(request.priceCents());
+        actionLogService.record(
+                actionLogService.currentActor(),
+                ActionKind.PRICE_CHANGE,
+                first.getConcert(),
+                "seat",
+                String.valueOf(first.getId()),
+                "Цена для " + place + ": " + price
+        );
     }
 
     @Transactional
@@ -167,7 +210,13 @@ public class SeatAdminService {
                 .orElseThrow(() -> new IllegalArgumentException("Seat category not found"));
 
         // Удаляем существующие места для этого концерта, если они есть
-        List<Seat> existingSeats = seatRepository.findAllByConcertId(request.concertId());
+        var session = concertSessionService.require(concert, request.sessionId());
+        List<Seat> existingSeats = concertSessionService.seatsOf(request.concertId(), session.getId(), false);
+        if (existingSeats.stream().anyMatch(seat -> seat.getStatus() == SeatStatus.SOLD)
+                || (!existingSeats.isEmpty()
+                && ticketRepository.countActiveBySeatIds(existingSeats.stream().map(Seat::getId).toList()) > 0)) {
+            throw new IllegalStateException("По местам мероприятия есть проданные билеты, заменить места нельзя");
+        }
         if (!existingSeats.isEmpty()) {
             List<Long> seatIds = existingSeats.stream().map(Seat::getId).toList();
             seatRepository.deleteReservationSeatsBySeatIds(seatIds);
@@ -180,6 +229,7 @@ public class SeatAdminService {
             for (int chair = 1; chair <= tableConfig.chairsCount(); chair++) {
                 Seat seat = Seat.builder()
                         .concert(concert)
+                        .session(session)
                         .tableNumber(tableConfig.tableNumber())
                         .chairNumber(chair)
                         .category(category)
@@ -199,7 +249,8 @@ public class SeatAdminService {
         Concert concert = concertRepository.findById(request.concertId())
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
 
-        List<Seat> existingSeats = seatRepository.findAllByConcertId(request.concertId());
+        var session = concertSessionService.require(concert, request.sessionId());
+        List<Seat> existingSeats = concertSessionService.seatsOf(request.concertId(), session.getId(), false);
         if (!existingSeats.isEmpty()) {
             List<Long> seatIds = existingSeats.stream().map(Seat::getId).toList();
             seatRepository.deleteReservationSeatsBySeatIds(seatIds);
@@ -215,6 +266,7 @@ public class SeatAdminService {
             for (int chair = 1; chair <= item.quantity(); chair++) {
                 Seat seat = Seat.builder()
                         .concert(concert)
+                        .session(session)
                         .tableNumber(tableIndex)
                         .chairNumber(chair)
                         .category(category)
@@ -240,9 +292,10 @@ public class SeatAdminService {
         SeatCategory category = seatCategoryRepository.findById(request.categoryId())
                 .orElseThrow(() -> new IllegalArgumentException("Seat category not found"));
 
-        List<Seat> existingSeats = seatRepository.findAllByConcertId(request.concertId());
+        var session = concertSessionService.require(concert, request.sessionId());
+        List<Seat> existingSeats = concertSessionService.seatsOf(request.concertId(), session.getId(), false);
         if (concert.isTableSeating()) {
-            return appendRestaurantChairs(concert, category, existingSeats, request.quantity());
+            return appendRestaurantChairs(concert, session, category, existingSeats, request.quantity());
         }
 
         // Find max tableNumber used for this category to avoid duplicates
@@ -258,6 +311,7 @@ public class SeatAdminService {
         for (int chair = 1; chair <= request.quantity(); chair++) {
             Seat seat = Seat.builder()
                     .concert(concert)
+                    .session(session)
                     .tableNumber(tableNumber)
                     .chairNumber(chair)
                     .category(category)
@@ -274,7 +328,7 @@ public class SeatAdminService {
      * Continue an existing restaurant layout: fill the last table, then open the next ones.
      * Chairs per table are taken from the fullest table already saved (for example 11).
      */
-    private int appendRestaurantChairs(Concert concert, SeatCategory category, List<Seat> existingSeats, int quantity) {
+    private int appendRestaurantChairs(Concert concert, com.surnekev.ticketing.domain.ConcertSession session, SeatCategory category, List<Seat> existingSeats, int quantity) {
         int chairsPerTable = existingSeats.stream()
                 .filter(seat -> seat.getTableNumber() > 0)
                 .mapToInt(Seat::getChairNumber)
@@ -302,6 +356,7 @@ public class SeatAdminService {
         while (remaining > 0) {
             newSeats.add(Seat.builder()
                     .concert(concert)
+                    .session(session)
                     .tableNumber(table)
                     .chairNumber(nextChair)
                     .category(category)
@@ -339,7 +394,8 @@ public class SeatAdminService {
             throw new IllegalArgumentException("За один раз можно добавить не больше 5000 мест");
         }
 
-        int firstTable = seatRepository.findAllByConcertId(request.concertId()).stream()
+        var session = concertSessionService.require(concert, request.sessionId());
+        int firstTable = concertSessionService.seatsOf(request.concertId(), session.getId(), false).stream()
                 .mapToInt(Seat::getTableNumber)
                 .filter(table -> table > 0)
                 .max()
@@ -350,6 +406,7 @@ public class SeatAdminService {
             for (int chair = 1; chair <= request.chairsPerTable(); chair++) {
                 newSeats.add(Seat.builder()
                         .concert(concert)
+                        .session(session)
                         .tableNumber(table)
                         .chairNumber(chair)
                         .category(category)
@@ -400,6 +457,10 @@ public class SeatAdminService {
                 overrideValue,
                 category.getColorHex()
         );
+    }
+
+    private String money(int cents) {
+        return Math.round(cents / 100.0) + " ₽";
     }
 
     private SeatCategoryDto toDto(SeatCategory category) {
@@ -461,6 +522,13 @@ public class SeatAdminService {
         if (seat.getConcert() != null) {
             concertAccess.assertCanManage(seat.getConcert().getId());
         }
+    }
+
+    private List<Seat> sessionSeats(Long concertId, Long sessionId) {
+        var session = concertSessionService.lookup(concertId, sessionId, false);
+        return session == null
+                ? seatRepository.findAllByConcertId(concertId)
+                : seatRepository.findAllBySessionId(session.getId());
     }
 
     private Long resolveConcertId(Long concertId) {

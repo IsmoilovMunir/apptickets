@@ -53,6 +53,9 @@ public class AdminUser {
     @Column(name = "created_at")
     private Instant createdAt;
 
+    @Column(name = "telegram_chat_id", length = 64)
+    private String telegramChatId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "organizer_id")
     private Organizer organizer;

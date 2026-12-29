@@ -1,243 +1,184 @@
 <template>
-  <div v-if="open" class="modal-backdrop-custom" @click.self="close">
-    <div class="modal-panel p-4">
-      <div class="d-flex justify-content-between align-items-center mb-3">
+  <div v-if="open" class="modal-backdrop-custom" @click.self="requestClose">
+    <div class="modal-panel seat-picker">
+      <div class="seat-picker__header">
         <div>
-          <h2 class="h4 mb-1">Выбор мест</h2>
-          <p class="text-body-secondary mb-0">Выберите до 10 мест на схеме зала.</p>
+          <h2 class="seat-picker__title">{{ concertTitle || 'Выбор мест' }}</h2>
+          <p v-if="eventMeta" class="seat-picker__meta">{{ eventMeta }}</p>
         </div>
-        <button class="btn btn-outline-secondary" @click="close">
-          <i class="bi bi-x-lg me-1" /> Закрыть
+        <button class="seat-picker__close" type="button" aria-label="Закрыть" @click="requestClose">
+          <i class="bi bi-x-lg" />
         </button>
       </div>
-      <div class="row g-4 flex-grow-1 seat-map-layout">
-        <div class="col-lg-8 seat-map-column">
-          <div class="price-filter btn-group mb-3 flex-nowrap flex-shrink-0">
-            <button
-              v-for="option in priceOptions"
-              :key="option.label"
-              type="button"
-              class="btn"
-              :class="priceFilter === option.value ? 'btn-primary' : 'btn-outline-primary'"
-              @click="selectPriceFilter(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </div>
-          <div class="seat-map border rounded-4 p-3 bg-body flex-grow-1 d-flex flex-column position-relative">
-            <HallMap class="flex-grow-1" :scheme-url="props.schemeUrl" @danceFloorClicked="onDanceFloorClicked" />
-            <!-- Кнопка "Купить X билет" внизу карты для мобильных -->
-            <div class="d-lg-none buy-button-toolbar">
+      <LegendPanel class="seat-picker__legend" plain />
+      <div class="seat-map seat-picker__map">
+        <HallMap class="flex-grow-1" :scheme-url="props.schemeUrl" @danceFloorClicked="onDanceFloorClicked" />
+      </div>
+      <p v-if="selectionHoldStore.expiredMessage" class="text-danger small mb-0 mt-2">
+        {{ selectionHoldStore.expiredMessage }}
+      </p>
+      <p v-else-if="selectionHoldStore.error" class="text-danger small mb-0 mt-2">
+        {{ selectionHoldStore.error }}
+      </p>
+      <div v-if="hasTickets && checkoutStep === 'map'" class="selection-bar">
+        <div class="selection-bar__info">
+          <div class="selection-bar__tickets">
+            <div v-for="seat in selectedSeats" :key="seat.id" class="selection-bar__place">
               <button
-                class="buy-btn-toolbar"
-                :disabled="selectedSeats.length === 0 && seatStore.danceFloorQuantity === 0"
-                @click="showCheckoutPanel = true"
+                class="selection-bar__remove"
+                type="button"
+                :aria-label="`Убрать ${formatSeatPlace(seat)}`"
+                @click="removeSelectedSeat(seat.id)"
               >
-                <span v-if="selectedSeats.length > 0 || seatStore.danceFloorQuantity > 0">
-                  Купить {{ getTicketText(selectedSeats.length + seatStore.danceFloorQuantity) }}
-                </span>
-                <span v-else>Выберите места</span>
+                <i class="bi bi-x"></i>
               </button>
+              <div class="fw-semibold">{{ formatSeatPlace(seat) }}</div>
+              <div class="text-body-secondary small">{{ formatRub(seat.priceCents) }}</div>
+              <div class="text-body-secondary small">{{ seat.zoneName || getCategoryDisplayName(seat.categoryName) }}</div>
+            </div>
+            <div v-if="seatStore.danceFloorQuantity > 0" class="selection-bar__place">
+              <button
+                class="selection-bar__remove"
+                type="button"
+                aria-label="Убрать билеты на танцпол"
+                @click="removeDanceFloorTickets"
+              >
+                <i class="bi bi-x"></i>
+              </button>
+              <div class="fw-semibold">Танцпол × {{ seatStore.danceFloorQuantity }}</div>
+              <div class="text-body-secondary small">{{ formatRub(seatStore.danceFloorQuantity * seatStore.danceFloorPrice) }}</div>
+              <div class="text-body-secondary small">Стоячие места</div>
             </div>
           </div>
-          <LegendPanel class="mt-3 flex-shrink-0" />
         </div>
-        <div class="col-lg-4 cart-column">
-          <div class="cart-panel border rounded-4 p-3 bg-light-subtle h-100 d-flex flex-column">
-            <h3 class="h5 mb-2">Корзина</h3>
-            <p class="text-body-secondary small mb-2" style="font-size: 0.75rem;">
-              Выбранные места будут удерживаться 24 часа после отправки заявки.
-            </p>
-            <div class="checkout-summary sticky-checkout mb-2">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="fw-semibold small">Сумма: {{ formatPrice(total) }}</span>
-                <small class="text-body-secondary" style="font-size: 0.75rem;">{{ selected.size + seatStore.danceFloorQuantity }}/10 мест</small>
-              </div>
-              <div class="form-check mb-2">
-                <input
-                  class="form-check-input"
-                  type="checkbox"
-                  id="consentCheckbox"
-                  v-model="consentToProcessing"
-                  style="margin-top: 0.2rem;"
-                />
-                <label class="form-check-label small" for="consentCheckbox" style="font-size: 0.75rem; line-height: 1.3;">
-                  Я согласен на обработку персональных данных
-                </label>
-              </div>
-              <button
-                class="btn btn-primary w-100 btn-sm btn-buy-accent"
-                :disabled="(selectedSeats.length === 0 && seatStore.danceFloorQuantity === 0) || reservationLoading || !consentToProcessing || !reservationStore.contactReady"
-                @click="submitReservation"
-              >
-                <span v-if="reservationLoading" class="spinner-border spinner-border-sm me-2"></span>
-                Отправить менеджеру
-              </button>
-              <p v-if="successMessage" class="text-success small mt-2 mb-0" style="font-size: 0.75rem;">
-                {{ successMessage }}
-              </p>
-              <p v-else class="text-body-secondary small mt-2 mb-0" style="font-size: 0.7rem;">
-                После отправки менеджер свяжется с вами, чтобы подтвердить заказ.
-              </p>
-            </div>
-            <ContactFields
-              v-model:name="reservationStore.contact.name"
-              v-model:phone="reservationStore.contact.phone"
-              v-model:email="reservationStore.contact.email"
-              compact
-            />
-            <div
-              class="selected-seats-container flex-grow-1"
-              :class="{ 'selected-seats-scroll': (selectedSeats.length + (seatStore.danceFloorQuantity > 0 ? 1 : 0)) > 2 }"
-            >
-              <div v-if="selectedSeats.length === 0 && seatStore.danceFloorQuantity === 0" class="text-center text-body-secondary py-3">
-                Выберите места на схеме
-              </div>
-              <div v-else class="list-group list-group-flush">
-                <!-- Обычные места -->
-                <div v-for="seat in selectedSeats" :key="seat.id" class="list-group-item border-0 px-0 py-2 d-flex justify-content-between align-items-center">
-                  <div class="flex-grow-1">
-                    <div class="fw-semibold small">
-                      Стол {{ seat.tableNumber }}, Место {{ seat.chairNumber }}
-                    </div>
-                    <div class="text-body-secondary" style="font-size: 0.75rem;">{{ getCategoryDisplayName(seat.categoryName) }}</div>
-                  </div>
-                  <div class="fw-semibold small ms-2">{{ formatPrice(seat.priceCents) }}</div>
-                </div>
-
-                <!-- Танцпол -->
-                <div v-if="seatStore.danceFloorQuantity > 0" class="list-group-item border-0 px-0 py-2 d-flex justify-content-between align-items-center">
-                  <div class="flex-grow-1">
-                    <div class="fw-semibold small">
-                      Танцпол × {{ seatStore.danceFloorQuantity }}
-                    </div>
-                    <div class="text-body-secondary" style="font-size: 0.75rem;">Стоячие места</div>
-                  </div>
-                  <div class="d-flex align-items-center">
-                    <div class="fw-semibold small me-2">{{ formatPrice(seatStore.danceFloorQuantity * seatStore.danceFloorPrice) }}</div>
-                    <button
-                      class="btn btn-sm btn-outline-danger p-1"
-                      @click="removeDanceFloorTickets"
-                      title="Удалить билеты на танцпол"
-                    >
-                      <i class="bi bi-x"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <p v-if="reservationError" class="text-danger small mt-2">{{ reservationError }}</p>
-          </div>
+        <div class="selection-bar__buy">
+          <div class="selection-bar__total">{{ formatRub(total) }}</div>
+          <button class="selection-bar__btn" type="button" @click="openConfirm">
+            <span class="selection-bar__btn-desktop">Купить</span>
+            <span class="selection-bar__btn-mobile">Купить {{ getTicketText(ticketCount) }} за {{ formatRub(total) }}</span>
+            <HoldCountdown class="ms-2" />
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- Выдвижная панель справа для мобильных -->
-    <div
-      v-if="showCheckoutPanel"
-      class="checkout-sidebar-wrapper"
-    >
-      <div class="checkout-sidebar-backdrop" @click="showCheckoutPanel = false"></div>
-      <div class="checkout-sidebar">
-        <div class="checkout-sidebar-content">
-        <div class="checkout-sidebar-header d-flex justify-content-between align-items-center mb-3">
-          <h3 class="h5 mb-0">Оформление заказа</h3>
-          <button class="btn btn-sm btn-outline-secondary" @click="showCheckoutPanel = false">
-            <i class="bi bi-x-lg"></i>
+    <div v-if="checkoutStep !== 'map'" class="checkout-sheet-wrapper">
+      <div class="checkout-sheet-backdrop" @click="checkoutStep = 'map'"></div>
+      <div class="checkout-sheet">
+        <div class="checkout-sheet__top">
+          <HoldCountdown />
+          <button class="seat-picker__close" type="button" aria-label="Закрыть" @click="requestClose">
+            <i class="bi bi-x-lg" />
           </button>
         </div>
 
-        <!-- Информация о билетах -->
-        <div class="mb-3">
-          <h4 class="h6 mb-2">Выбранные места</h4>
-          <div class="list-group list-group-flush">
-            <div
-              v-for="seat in selectedSeats"
-              :key="seat.id"
-              class="list-group-item border-0 px-0 py-2 d-flex justify-content-between align-items-center"
-            >
-              <div class="flex-grow-1">
-                <div class="fw-semibold small">
-                  Стол {{ seat.tableNumber }}, Место {{ seat.chairNumber }}
-                </div>
-                <div class="text-body-secondary" style="font-size: 0.75rem;">
-                  {{ seat.categoryName }}
-                </div>
+        <template v-if="checkoutStep === 'confirm'">
+          <h3 class="checkout-sheet__title">Всё правильно?</h3>
+          <div class="checkout-sheet__event">
+            <div class="fw-semibold">{{ concertTitle }}</div>
+            <div class="text-body-secondary small">{{ eventMeta }}</div>
+          </div>
+          <div class="checkout-sheet__seats">
+            <div v-for="seat in selectedSeats" :key="seat.id" class="checkout-sheet__seat">
+              <div>
+                <div class="fw-semibold">{{ formatSeatPlace(seat) }}</div>
+                <div class="text-body-secondary small">{{ seat.zoneName || getCategoryDisplayName(seat.categoryName) }}</div>
               </div>
-              <div class="fw-semibold small ms-2">{{ formatPrice(seat.priceCents) }}</div>
+              <div class="fw-semibold">{{ formatRub(seat.priceCents) }}</div>
             </div>
-
-            <!-- Танцпол в выдвижной панели -->
-            <div v-if="seatStore.danceFloorQuantity > 0" class="list-group-item border-0 px-0 py-2 d-flex justify-content-between align-items-center">
-              <div class="flex-grow-1">
-                <div class="fw-semibold small">
-                  Танцпол × {{ seatStore.danceFloorQuantity }}
-                </div>
-                <div class="text-body-secondary" style="font-size: 0.75rem;">
-                  Стоячие места
-                </div>
+            <div v-if="seatStore.danceFloorQuantity > 0" class="checkout-sheet__seat">
+              <div>
+                <div class="fw-semibold">Танцпол × {{ seatStore.danceFloorQuantity }}</div>
+                <div class="text-body-secondary small">Стоячие места</div>
               </div>
-              <div class="d-flex align-items-center">
-                <div class="fw-semibold small me-2">{{ formatPrice(seatStore.danceFloorQuantity * seatStore.danceFloorPrice) }}</div>
-                <button
-                  class="btn btn-sm btn-outline-danger p-1"
-                  @click="removeDanceFloorTickets"
-                  title="Удалить билеты на танцпол"
-                >
+              <div class="d-flex align-items-center gap-2">
+                <div class="fw-semibold">{{ formatRub(seatStore.danceFloorQuantity * seatStore.danceFloorPrice) }}</div>
+                <button class="btn btn-sm btn-outline-danger p-1" type="button" title="Удалить билеты на танцпол" @click="removeDanceFloorTickets">
                   <i class="bi bi-x"></i>
                 </button>
               </div>
             </div>
           </div>
-          <div class="mt-3 p-2 bg-light rounded">
-            <div class="d-flex justify-content-between align-items-center">
-              <span class="fw-semibold">Итого:</span>
-              <span class="fw-bold text-primary fs-5">{{ formatPrice(total) }}</span>
+          <div class="checkout-sheet__total">{{ formatRub(total) }}</div>
+          <button
+            v-if="!promoOpen"
+            class="checkout-sheet__promo-link"
+            type="button"
+            @click="promoOpen = true"
+          >
+            ввести промокод
+          </button>
+          <div v-else class="mb-3">
+            <div class="d-flex gap-2">
+              <input v-model="reservationStore.promoCode" class="form-control form-control-sm" maxlength="64" placeholder="Промокод" />
+              <button type="button" class="btn btn-outline-secondary btn-sm" @click="applyPromo">Применить</button>
             </div>
-            <div class="text-body-secondary small mt-1">
-              {{ selectedSeats.length }} {{ getTicketText(selectedSeats.length) }}
-            </div>
+            <p v-if="promoMessage" class="text-success small mb-0 mt-1">{{ promoMessage }}</p>
+            <p v-if="promoError" class="text-danger small mb-0 mt-1">{{ promoError }}</p>
           </div>
-        </div>
+          <div class="checkout-sheet__actions">
+            <button type="button" class="checkout-sheet__back" @click="checkoutStep = 'map'">Назад</button>
+            <button type="button" class="checkout-sheet__next" @click="checkoutStep = 'contacts'">Продолжить</button>
+          </div>
+        </template>
 
-        <ContactFields
-          v-model:name="reservationStore.contact.name"
-          v-model:phone="reservationStore.contact.phone"
-          v-model:email="reservationStore.contact.email"
-          compact
-        />
-
-        <!-- Согласие и кнопка отправки -->
-        <div class="checkout-actions">
+        <template v-else>
+          <h3 class="checkout-sheet__title">Контактные данные</h3>
+          <ContactFields
+            v-model:name="reservationStore.contact.name"
+            v-model:phone="reservationStore.contact.phone"
+            v-model:email="reservationStore.contact.email"
+            compact
+          />
           <div class="form-check mb-3">
             <input
               class="form-check-input"
               type="checkbox"
-              id="consentCheckboxSidebar"
+              id="consentCheckbox"
               v-model="consentToProcessing"
             />
-            <label class="form-check-label small" for="consentCheckboxSidebar" style="font-size: 0.75rem; line-height: 1.3;">
+            <label class="form-check-label small" for="consentCheckbox">
               Я согласен на обработку персональных данных
             </label>
           </div>
-          <button
-            class="btn btn-primary w-100 btn-lg"
-            :disabled="selectedSeats.length === 0 || reservationLoading || !consentToProcessing || !reservationStore.contactReady"
-            @click="submitReservation"
-          >
-            <span v-if="reservationLoading" class="spinner-border spinner-border-sm me-2"></span>
-            Отправить менеджеру
-          </button>
-          <p v-if="successMessage" class="text-success small mt-2 mb-0">
-            {{ successMessage }}
-          </p>
-          <p v-else-if="reservationError" class="text-danger small mt-2 mb-0">
-            {{ reservationError }}
-          </p>
-          <p v-else class="text-body-secondary small mt-2 mb-0">
-            После отправки менеджер свяжется с вами, чтобы подтвердить заказ.
+          <p v-if="reservationError" class="text-danger small">{{ reservationError }}</p>
+          <div class="checkout-sheet__actions">
+            <button type="button" class="checkout-sheet__back" @click="checkoutStep = 'confirm'">Назад</button>
+            <button
+              type="button"
+              class="checkout-sheet__next"
+              :disabled="!hasTickets || reservationLoading || !consentToProcessing || !reservationStore.contactReady"
+              @click="submitReservation"
+            >
+              <span v-if="reservationLoading" class="spinner-border spinner-border-sm me-2"></span>
+              Купить билет
+            </button>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <div
+      v-if="showCloseConfirm"
+      class="close-confirm-backdrop"
+      @click.self="stayInPurchase"
+    >
+      <div class="close-confirm" role="dialog" aria-modal="true" aria-labelledby="close-confirm-title">
+        <div class="close-confirm-header">
+          <div class="close-confirm-icon">
+            <i class="bi bi-ticket-perforated"></i>
+          </div>
+          <h3 id="close-confirm-title" class="close-confirm-title">Закрыть покупку билетов?</h3>
+        </div>
+        <div class="close-confirm-body">
+          <p>
+            В корзине {{ getTicketText(selectedSeats.length + seatStore.danceFloorQuantity) }}.
+            Если закрыть покупку, выбранные билеты освободятся и станут доступны другим покупателям.
           </p>
         </div>
+        <div class="close-confirm-actions">
+          <button type="button" class="close-confirm-stay" @click="stayInPurchase">Остаться</button>
+          <button type="button" class="close-confirm-leave" @click="close">Закрыть</button>
         </div>
       </div>
     </div>
@@ -251,15 +192,19 @@
       <div class="dance-floor-modal">
         <!-- Заголовок -->
         <div class="dance-floor-modal-header">
-          <div class="dance-floor-icon">
-            <i class="bi bi-music-note-beamed"></i>
+          <div class="dance-floor-heading">
+            <div class="dance-floor-icon">
+              <i class="bi bi-music-note-beamed"></i>
+            </div>
+            <h3 class="dance-floor-modal-title">Танцпол</h3>
           </div>
-          <h3 class="dance-floor-modal-title">Танцпол</h3>
           <button
             class="dance-floor-close-btn"
+            type="button"
+            aria-label="Закрыть"
             @click="showDanceFloorSelector = false"
           >
-            <i class="bi bi-x"></i>
+            <i class="bi bi-x-lg"></i>
           </button>
         </div>
 
@@ -273,43 +218,53 @@
           <div class="dance-floor-price">
             <div class="price-amount">{{ formatPrice(danceFloorPrice) }}</div>
             <div class="price-label">за билет</div>
+            <div class="dance-floor-remaining">осталось {{ danceFloorAvailableSeats }} {{ ticketWord(danceFloorAvailableSeats) }}</div>
           </div>
-
+          <div v-if="selectionHoldStore.active" class="dance-floor-hold">
+            <span>Билеты удерживаются</span>
+            <HoldCountdown />
+          </div>
 
           <!-- Quantity Selector -->
           <div class="quantity-section">
+            <div class="quantity-heading">
+              <span>Количество билетов</span>
+              <span class="quantity-limits">
+                до {{ Math.min(danceFloorAvailableSeats, 10 - seatStore.selected.size) }}
+              </span>
+            </div>
             <div class="quantity-controls">
               <button
                 class="quantity-btn quantity-minus"
+                type="button"
+                aria-label="Убрать билет"
                 @click="seatStore.setDanceFloorQuantity(Math.max(0, seatStore.danceFloorQuantity - 1))"
                 :disabled="seatStore.danceFloorQuantity <= 0"
               >
-                <i class="bi bi-dash"></i>
+                <i class="bi bi-dash-lg"></i>
               </button>
 
               <div class="quantity-display">
                 <input
                   type="number"
                   class="quantity-input"
+                  aria-label="Количество билетов"
                   v-model.number="seatStore.danceFloorQuantity"
                   @input="seatStore.setDanceFloorQuantity(Number(($event.target as HTMLInputElement).value) || 0)"
                   min="0"
                   :max="Math.min(danceFloorAvailableSeats, 10 - seatStore.selected.size)"
                 />
-                <div class="quantity-label">билетов</div>
               </div>
 
               <button
                 class="quantity-btn quantity-plus"
+                type="button"
+                aria-label="Добавить билет"
                 @click="seatStore.setDanceFloorQuantity(Math.min(danceFloorAvailableSeats, 10 - seatStore.selected.size, seatStore.danceFloorQuantity + 1))"
                 :disabled="seatStore.danceFloorQuantity >= Math.min(danceFloorAvailableSeats, 10 - seatStore.selected.size)"
               >
-                <i class="bi bi-plus"></i>
+                <i class="bi bi-plus-lg"></i>
               </button>
-            </div>
-
-            <div class="quantity-limits">
-              Макс: {{ Math.min(danceFloorAvailableSeats, 10 - seatStore.selected.size) }} билетов
             </div>
           </div>
 
@@ -326,15 +281,17 @@
         <div class="dance-floor-modal-footer">
           <button
             class="btn-add"
+            type="button"
             @click="addDanceFloorTickets(seatStore.danceFloorQuantity)"
             :disabled="seatStore.danceFloorQuantity <= 0"
           >
             <i class="bi bi-cart-plus"></i>
-            <span class="btn-text">Добавить</span>
-            <span class="btn-quantity">{{ seatStore.danceFloorQuantity || 0 }}</span>
+            <span class="btn-text">Добавить в корзину</span>
+            <span v-if="seatStore.danceFloorQuantity > 0" class="btn-quantity">{{ seatStore.danceFloorQuantity }}</span>
           </button>
           <button
             class="btn-cancel"
+            type="button"
             @click="showDanceFloorSelector = false"
           >
             Отмена
@@ -346,25 +303,118 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, watch, ref } from 'vue';
+import { computed, onMounted, onBeforeUnmount, watch, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { isEmbedCheckout, paymentPath } from '../utils/paymentPath';
+import { previewPromoCode } from '../services/api';
 import HallMap from './HallMap.vue';
+import { formatSeatPlace } from '../utils/seatLabel';
 import LegendPanel from './LegendPanel.vue';
 import { useSeatStore } from '../stores/seatStore';
 import { useReservationStore } from '../stores/reservationStore';
 import ContactFields from './ContactFields.vue';
+import HoldCountdown from './HoldCountdown.vue';
+import { useSelectionHoldStore } from '../stores/selectionHoldStore';
 
 const props = defineProps<{
   open: boolean;
   concertId: number;
+  sessionId?: number | null;
   schemeUrl?: string | null;
+  concertTitle?: string | null;
+  concertDate?: string | null;
+  venue?: string | null;
 }>();
+
+const concertTitle = computed(() => (props.concertTitle || '').trim());
+const eventMeta = computed(() => {
+  const parts: string[] = [];
+  if (props.concertDate) {
+    const date = new Date(props.concertDate);
+    if (!Number.isNaN(date.getTime())) {
+      const day = date.toLocaleDateString('ru-RU', {
+        timeZone: 'Europe/Moscow',
+        day: 'numeric',
+        month: 'long'
+      });
+      const time = date.toLocaleTimeString('ru-RU', {
+        timeZone: 'Europe/Moscow',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      const weekday = date.toLocaleDateString('ru-RU', {
+        timeZone: 'Europe/Moscow',
+        weekday: 'short'
+      }).replace('.', '');
+      parts.push(`${day} ${time} (${weekday})`);
+    }
+  }
+  const venue = (props.venue || '').trim();
+  if (venue) parts.push(venue);
+  return parts.join(' · ');
+});
 
 const emit = defineEmits(['close']);
 
+const route = useRoute();
+const router = useRouter();
 const seatStore = useSeatStore();
 const reservationStore = useReservationStore();
+const promoMessage = ref('');
+const promoError = ref('');
+const selectionHoldStore = useSelectionHoldStore();
+const holdReady = ref(false);
+
+const ticketWord = (count: number) => {
+  const lastDigit = count % 10;
+  const lastTwoDigits = count % 100;
+  if (lastTwoDigits >= 11 && lastTwoDigits <= 19) return 'билетов';
+  if (lastDigit === 1) return 'билет';
+  if (lastDigit >= 2 && lastDigit <= 4) return 'билета';
+  return 'билетов';
+};
+
+let selectionClosed = false;
+let restoreGeneration = 0;
+
+const restoreSelectionHold = async () => {
+  const generation = ++restoreGeneration;
+  selectionClosed = false;
+  holdReady.value = false;
+  selectionHoldStore.useSession(props.sessionId);
+  await seatStore.init(props.concertId, props.sessionId);
+  const restored = await selectionHoldStore.restore(props.concertId);
+  if (selectionClosed || generation !== restoreGeneration) return;
+  if (restored && (restored.seatIds.length > 0 || restored.danceFloorSeatIds.length > 0)) {
+    seatStore.selected = new Set(restored.seatIds.filter((id) => seatStore.seats.some((seat) => seat.id === id && seat.tableNumber !== 0)));
+    seatStore.danceFloorQuantity = restored.danceFloorSeatIds.length;
+    const danceSeat = seatStore.seats.find((seat) => restored.danceFloorSeatIds.includes(seat.id));
+    if (danceSeat) seatStore.danceFloorPrice = danceSeat.priceCents;
+  }
+  holdReady.value = true;
+  if (seatStore.selected.size > 0 || seatStore.danceFloorQuantity > 0) {
+    await syncSelectionHold();
+  }
+};
+
+const syncSelectionHold = async () => {
+  if (!holdReady.value || selectionClosed) return;
+  try {
+    await selectionHoldStore.sync(props.concertId, {
+      seatIds: Array.from(seatStore.selected.values()),
+      danceFloorQuantity: seatStore.danceFloorQuantity
+    });
+    await seatStore.loadSeats();
+  } catch {
+    const held = new Set(selectionHoldStore.seatIds);
+    seatStore.selected = new Set(Array.from(seatStore.selected.values()).filter((id) => held.has(id)));
+    seatStore.danceFloorQuantity = selectionHoldStore.danceFloorSeatIds.length;
+    await seatStore.loadSeats();
+  }
+};
 const consentToProcessing = ref(false);
-const showCheckoutPanel = ref(false);
+const checkoutStep = ref<'map' | 'confirm' | 'contacts'>('map');
+const promoOpen = ref(false);
 const showDanceFloorSelector = ref(false);
 const danceFloorAvailableSeats = ref(0);
 const danceFloorPrice = ref(0);
@@ -376,71 +426,91 @@ const formatPrice = (cents: number) =>
     currency: 'RUB'
   }).format(cents / 100);
 
-// Динамически формируем опции фильтров по ценам из загруженных мест
-const priceOptions = computed(() => {
-  const options: Array<{ label: string; value: number | null }> = [
-    { label: 'Все категории', value: null }
-  ];
-  
-  // Извлекаем уникальные цены из мест
-  const uniquePrices = new Set<number>();
-  seatStore.seats.forEach((seat) => {
-    if (seat.priceCents) {
-      uniquePrices.add(seat.priceCents);
-    }
-  });
-  
-  // Сортируем цены по возрастанию и создаем опции
-  const sortedPrices = Array.from(uniquePrices).sort((a, b) => a - b);
-  sortedPrices.forEach((priceCents) => {
-    options.push({
-      label: formatPrice(priceCents),
-      value: priceCents
-    });
-  });
-  
-  return options;
-});
+const formatRub = (cents: number) =>
+  `${Math.round(cents / 100).toLocaleString('ru-RU')} руб.`;
 
 const selectedSeats = computed(() => seatStore.selectedSeats);
-const selected = computed(() => seatStore.selected);
+const ticketCount = computed(() => selectedSeats.value.length + seatStore.danceFloorQuantity);
+const hasTickets = computed(() => ticketCount.value > 0);
 const total = computed(() => seatStore.totalSelectedPrice);
 const reservationLoading = computed(() => reservationStore.loading);
 const reservationError = computed(() => reservationStore.error);
-const successMessage = computed(() => reservationStore.successMessage);
-const priceFilter = computed(() => seatStore.priceFilter);
+
+const openConfirm = () => {
+  if (!hasTickets.value) return;
+  checkoutStep.value = 'confirm';
+};
 
 onMounted(() => {
   if (props.open) {
-    seatStore.init(props.concertId);
+    restoreSelectionHold();
   }
 });
+
+watch(
+  () => [
+    Array.from(seatStore.selected.values()).sort((a, b) => a - b).join(','),
+    seatStore.danceFloorQuantity
+  ],
+  () => {
+    syncSelectionHold();
+  }
+);
+
+watch(
+  () => selectionHoldStore.expiredMessage,
+  (message) => {
+    if (!message || !holdReady.value) return;
+    if (seatStore.selected.size > 0 || seatStore.danceFloorQuantity > 0) {
+      seatStore.selected = new Set();
+      seatStore.danceFloorQuantity = 0;
+      seatStore.loadSeats();
+    }
+  }
+);
 
 watch(
   () => props.open,
   (open) => {
     if (open) {
-      seatStore.init(props.concertId);
-      consentToProcessing.value = false; // Сбрасываем согласие при открытии модального окна
-      showCheckoutPanel.value = false; // Закрываем панель при открытии модального окна
+      restoreSelectionHold();
+      consentToProcessing.value = false;
+      checkoutStep.value = 'map';
+      promoOpen.value = false;
     }
   }
 );
 
 watch(
-  () => selectedSeats.value.length,
-  (newLength) => {
-    if (newLength === 0) {
-      showCheckoutPanel.value = false; // Закрываем панель, если все места сняты
-    }
+  () => ticketCount.value,
+  (count) => {
+    if (count === 0) checkoutStep.value = 'map';
   }
 );
 
-const selectPriceFilter = (value: number | null) => {
-  if (seatStore.priceFilter === value) {
-    seatStore.setPriceFilter(null);
-  } else {
-    seatStore.setPriceFilter(value);
+const embedCheckout = computed(() => route.meta.widget === true || route.query.embed === '1' || isEmbedCheckout());
+
+const applyPromo = async () => {
+  promoMessage.value = '';
+  promoError.value = '';
+  const code = reservationStore.promoCode.trim();
+  if (!code) {
+    promoError.value = 'Введите промокод';
+    return;
+  }
+  try {
+    const preview = await previewPromoCode({
+      code,
+      concertId: props.concertId,
+      seatIds: [
+        ...selectedSeats.value.map((seat) => seat.id),
+        ...selectionHoldStore.danceFloorSeatIds
+      ]
+    });
+    promoMessage.value = `${preview.message}: ${Math.round(preview.discountedAmountCents / 100).toLocaleString('ru-RU')} ₽`;
+  } catch (err: unknown) {
+    const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+    promoError.value = message || 'Промокод не подошёл';
   }
 };
 
@@ -450,15 +520,47 @@ const submitReservation = async () => {
     return;
   }
   await reservationStore.submitReservation(props.concertId, consentToProcessing.value);
-  if (reservationStore.successMessage) {
-    // Закрываем панель после успешной отправки
-    setTimeout(() => {
-      showCheckoutPanel.value = false;
-    }, 2000);
+  const reservationId = reservationStore.lastReservation?.reservationId;
+  if (reservationStore.successMessage && reservationId) {
+    await router.push(paymentPath(reservationId, embedCheckout.value));
   }
 };
 
-const close = () => emit('close');
+const releaseSelectionOnClose = async () => {
+  if (selectionClosed) return;
+  selectionClosed = true;
+  restoreGeneration++;
+  holdReady.value = false;
+  seatStore.clearSelection();
+  showDanceFloorSelector.value = false;
+  checkoutStep.value = 'map';
+  await selectionHoldStore.release(props.concertId);
+};
+
+const close = () => {
+  showCloseConfirm.value = false;
+  void releaseSelectionOnClose();
+  emit('close');
+};
+
+const showCloseConfirm = ref(false);
+
+const requestClose = () => {
+  const hasTickets = selectedSeats.value.length > 0 || seatStore.danceFloorQuantity > 0;
+  if (hasTickets && !reservationStore.successMessage) {
+    showCloseConfirm.value = true;
+    return;
+  }
+  close();
+};
+
+const stayInPurchase = () => {
+  showCloseConfirm.value = false;
+};
+
+onBeforeUnmount(() => {
+  void releaseSelectionOnClose();
+});
 
 const onDanceFloorClicked = (data: { availableSeats: number; price: number }) => {
   danceFloorAvailableSeats.value = data.availableSeats;
@@ -474,6 +576,12 @@ const addDanceFloorTickets = (quantity: number) => {
 
 const removeDanceFloorTickets = () => {
   seatStore.setDanceFloorQuantity(0);
+};
+
+const removeSelectedSeat = (seatId: number) => {
+  if (seatStore.selected.has(seatId)) {
+    seatStore.toggleSeat(seatId);
+  }
 };
 
 const getCategoryDisplayName = (categoryName: string) => {
@@ -500,86 +608,315 @@ const getTicketText = (count: number): string => {
 </script>
 
 <style scoped>
-/* Выдвижная панель справа для мобильных */
-.checkout-sidebar-wrapper {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 9999;
-  pointer-events: all;
+.seat-picker {
+  padding: 20px 24px 16px;
+  background: #fff;
 }
 
-.checkout-sidebar-backdrop {
+.seat-picker__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.seat-picker__title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.seat-picker__meta {
+  margin: 4px 0 0;
+  color: #6c757d;
+  font-size: 0.9rem;
+}
+
+.seat-picker__close {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f3f5;
+  color: #212529;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.seat-picker__legend {
+  margin-bottom: 12px;
+}
+
+.seat-picker__map {
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: #fff;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.selection-bar__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.selection-bar__tickets {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.selection-bar__place {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 168px;
+  padding: 8px 28px 8px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  background: #f8f9fa;
+}
+
+.selection-bar__remove {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.5);
-  animation: fadeIn 0.3s ease;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: #e9ecef;
+  color: #212529;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  line-height: 1;
 }
 
-.checkout-sidebar {
+.selection-bar__remove:hover {
+  background: #dee2e6;
+}
+
+.selection-bar__buy {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.selection-bar__total {
+  font-size: 1.35rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.selection-bar__btn-mobile {
+  display: none;
+}
+
+.selection-bar__btn,
+.checkout-sheet__next {
+  border: 0;
+  border-radius: 10px;
+  background: #1aa37a;
+  color: #fff;
+  font-weight: 700;
+  padding: 10px 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 140px;
+}
+
+.selection-bar__btn:disabled,
+.checkout-sheet__next:disabled {
+  opacity: 0.55;
+}
+
+.checkout-sheet-wrapper {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+}
+
+.checkout-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.checkout-sheet {
   position: absolute;
   top: 0;
   right: 0;
-  width: 100%;
-  max-width: 400px;
+  width: min(420px, 100%);
   height: 100%;
-  background: white;
-  box-shadow: -2px 0 10px rgba(0, 0, 0, 0.1);
-  animation: slideInRight 0.3s ease;
+  background: #fff;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+  padding: 20px 22px 24px;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
 }
 
-.checkout-sidebar-content {
-  padding: 1.5rem;
+.checkout-sheet__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.checkout-sheet__title {
+  margin: 0 0 16px;
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.checkout-sheet__event {
+  padding-bottom: 14px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #eceff1;
+}
+
+.checkout-sheet__seats {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  gap: 12px;
+  margin: 12px 0 8px;
 }
 
-.checkout-sidebar-header {
-  flex-shrink: 0;
-  border-bottom: 1px solid #dee2e6;
-  padding-bottom: 1rem;
+.checkout-sheet__seat {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #eceff1;
 }
 
-.contact-form-block {
-  flex-shrink: 0;
+.checkout-sheet__total {
+  font-size: 1.4rem;
+  font-weight: 800;
+  margin: 8px 0 16px;
 }
 
-.checkout-actions {
-  flex-shrink: 0;
+.checkout-sheet__promo-link {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: #1aa37a;
+  padding: 0;
+  margin-bottom: 24px;
+}
+
+.checkout-sheet__actions {
   margin-top: auto;
-  padding-top: 1rem;
-  border-top: 1px solid #dee2e6;
+  display: flex;
+  gap: 10px;
+}
+
+.checkout-sheet__back {
+  flex: 1;
+  border: 0;
+  border-radius: 10px;
+  background: #f1f3f5;
+  color: #212529;
+  font-weight: 600;
+  padding: 12px 16px;
+}
+
+.checkout-sheet__next {
+  flex: 1;
 }
 
 @keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-@keyframes slideInRight {
-  from {
-    transform: translateX(100%);
+@media (max-width: 767px) {
+  .seat-picker {
+    height: 100dvh;
+    padding: 0;
+    overflow: hidden;
+    background: #f3f4f6;
   }
-  to {
-    transform: translateX(0);
-  }
-}
 
-/* На десктопе панель не показывается */
-@media (min-width: 992px) {
-  .checkout-sidebar-wrapper {
+  .seat-picker__header {
+    margin: 0;
+    padding: 14px 16px 10px;
+    background: #fff;
+  }
+
+  .seat-picker__title {
+    font-size: 1.2rem;
+  }
+
+  .seat-picker__close {
+    background: #1a1a1a;
+    color: #fff;
+  }
+
+  .seat-picker__legend {
+    margin: 0;
+    padding: 10px 16px 8px;
+  }
+
+  .seat-picker__map {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: #f3f4f6;
+  }
+
+  .selection-bar {
+    flex-direction: column;
+    align-items: stretch;
+    margin: 0;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+    border: 0;
+    background: #f3f4f6;
+  }
+
+  .selection-bar__info,
+  .selection-bar__total,
+  .selection-bar__btn-desktop {
     display: none;
+  }
+
+  .selection-bar__btn-mobile {
+    display: inline;
+  }
+
+  .selection-bar__buy {
+    width: 100%;
+  }
+
+  .selection-bar__btn {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 12px;
+    font-size: 1rem;
   }
 }
 
@@ -610,22 +947,22 @@ const getTicketText = (count: number): string => {
 }
 
 .dance-floor-modal {
-  background: linear-gradient(135deg, #ffffff 0%, #f8f9fa 100%);
-  border-radius: 20px;
-  box-shadow:
-    0 16px 48px rgba(0, 0, 0, 0.15),
-    0 6px 24px rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  border-radius: 24px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
   width: 100%;
-  max-width: 380px;
+  max-width: 400px;
   max-height: 90vh;
-  overflow: hidden;
-  animation: slideUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  animation: slideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   position: relative;
 }
 
 @keyframes slideUp {
   from {
-    transform: translateY(50px) scale(0.9);
+    transform: translateY(24px) scale(0.97);
     opacity: 0;
   }
   to {
@@ -638,105 +975,107 @@ const getTicketText = (count: number): string => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1.25rem 1.25rem 0.75rem;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  position: relative;
+  gap: 12px;
+  padding: 20px 22px;
+  background: #0b0b0b;
+  border-bottom: 3px solid #dbff06;
+  color: #fff;
 }
 
-.dance-floor-modal-header::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  opacity: 0.9;
+.dance-floor-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }
 
 .dance-floor-icon {
-  width: 36px;
-  height: 36px;
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  background: #dbff06;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .dance-floor-icon i {
-  font-size: 1.1rem;
-  color: white;
+  font-size: 1.25rem;
+  color: #0b0b0b;
 }
 
 .dance-floor-modal-title {
   margin: 0;
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: white;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  position: relative;
-  z-index: 1;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #fff;
 }
 
 .dance-floor-close-btn {
-  background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 50%;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
   cursor: pointer;
-  transition: all 0.2s ease;
-  backdrop-filter: blur(10px);
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
-.dance-floor-close-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: scale(1.05);
+.dance-floor-close-btn:hover,
+.dance-floor-close-btn:focus-visible {
+  background: #dbff06;
+  border-color: #dbff06;
+  color: #0b0b0b;
+  outline: none;
+}
+
+.dance-floor-close-btn i {
+  font-size: 0.85rem;
 }
 
 .dance-floor-modal-body {
-  padding: 1rem;
+  padding: 22px 22px 8px;
 }
 
 .dance-floor-description {
-  color: #6c757d;
-  font-size: 0.85rem;
-  line-height: 1.4;
-  margin-bottom: 1rem;
+  color: #5f6368;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  margin: 0 0 16px;
   text-align: center;
 }
 
 .dance-floor-price {
-  text-align: center;
-  margin-bottom: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 16px 12px;
+  margin-bottom: 20px;
+  border-radius: 18px;
+  background: #f6f7f4;
+  border: 1px solid #eceee8;
 }
 
 .price-amount {
-  font-size: 2.2rem;
+  font-size: 2rem;
   font-weight: 800;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  margin-bottom: 0.25rem;
-  text-shadow: 0 2px 4px rgba(102, 126, 234, 0.1);
+  line-height: 1.15;
+  color: #111;
+  letter-spacing: -0.02em;
 }
 
 .price-label {
-  color: #8e9297;
-  font-size: 0.8rem;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: #6b7075;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .availability-info {
@@ -758,171 +1097,169 @@ const getTicketText = (count: number): string => {
 }
 
 .quantity-section {
-  margin-bottom: 1rem;
+  margin-bottom: 18px;
+}
+
+.quantity-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #1d1f23;
+}
+
+.quantity-limits {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1f2ef;
+  color: #5f6368;
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .quantity-controls {
-  display: flex;
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
   align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  margin-bottom: 0.5rem;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 18px;
+  background: #f6f7f4;
+  border: 1px solid #e6e8e2;
 }
 
 .quantity-btn {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 2px solid #e9ecef;
-  background: white;
-  color: #6c757d;
+  width: 52px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid #1a1a1a;
+  background: #1a1a1a;
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s ease;
-  font-size: 1.1rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  font-size: 1rem;
 }
 
-.quantity-btn:hover:not(:disabled) {
-  border-color: #667eea;
-  color: #667eea;
-  transform: scale(1.05);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
+.quantity-btn:hover:not(:disabled),
+.quantity-btn:focus-visible:not(:disabled) {
+  background: #dbff06;
+  border-color: #dbff06;
+  color: #0b0b0b;
+  outline: none;
 }
 
 .quantity-btn:disabled {
-  opacity: 0.4;
+  background: #fff;
+  border-color: #e1e3de;
+  color: #b4b8bd;
   cursor: not-allowed;
-}
-
-.quantity-minus:hover:not(:disabled) {
-  border-color: #dc3545;
-  color: #dc3545;
-  box-shadow: 0 4px 12px rgba(220, 53, 69, 0.2);
-}
-
-.quantity-plus:hover:not(:disabled) {
-  border-color: #28a745;
-  color: #28a745;
-  box-shadow: 0 4px 12px rgba(40, 167, 69, 0.2);
 }
 
 .quantity-display {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  min-width: 70px;
+  justify-content: center;
+  min-width: 0;
 }
 
 .quantity-input {
   width: 100%;
+  height: 48px;
   text-align: center;
-  border: 2px solid #e9ecef;
-  border-radius: 10px;
-  padding: 0.4rem;
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: #495057;
-  background: white;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
-  transition: all 0.2s ease;
+  border: none;
+  border-radius: 12px;
+  padding: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #111;
+  background: transparent;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.quantity-input::-webkit-outer-spin-button,
+.quantity-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .quantity-input:focus {
   outline: none;
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
-}
-
-.quantity-label {
-  font-size: 0.7rem;
-  color: #8e9297;
-  margin-top: 0.2rem;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.quantity-limits {
-  text-align: center;
-  color: #8e9297;
-  font-size: 0.75rem;
-  font-weight: 500;
+  background: #fff;
+  box-shadow: 0 0 0 2px #dbff06;
 }
 
 .total-section {
-  background: linear-gradient(135deg, #f8f9ff 0%, #e8f2ff 100%);
-  border-radius: 12px;
-  padding: 0.8rem;
-  border: 1px solid rgba(102, 126, 234, 0.1);
-  margin-bottom: 0.5rem;
+  background: #f7ffd1;
+  border-radius: 16px;
+  padding: 14px 16px;
+  border: 1px solid #e4f58a;
+  margin-bottom: 4px;
 }
 
 .total-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
 }
 
 .total-label {
-  color: #495057;
+  color: #30332b;
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
 }
 
 .total-amount {
-  font-size: 1.1rem;
+  font-size: 1.2rem;
   font-weight: 800;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #111;
 }
 
 .dance-floor-modal-footer {
-  display: flex;
-  flex-direction: row;
-  gap: 0.5rem;
-  padding: 1rem 1.25rem 1.5rem;
-  margin-top: 1rem;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  background: #f8f9fa;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding: 16px 22px 22px;
+  background: #fff;
 }
 
 .btn-add {
-  flex: 1;
+  min-height: 50px;
   padding: 0.8rem 1rem;
-  border-radius: 12px;
-  border: none;
+  border-radius: 14px;
+  border: 1px solid #1a1a1a;
   background: #1a1a1a;
-  color: white;
+  color: #fff;
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  order: -1;
+  gap: 0.5rem;
 }
 
 .btn-add:hover:not(:disabled),
 .btn-add:active:not(:disabled),
-.btn-add:focus:not(:disabled) {
-  background: #DBFF06;
-  color: #000;
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(219, 255, 6, 0.4);
+.btn-add:focus-visible:not(:disabled) {
+  background: #dbff06;
+  border-color: #dbff06;
+  color: #0b0b0b;
+  outline: none;
 }
 
 .btn-add:disabled {
-  opacity: 0.6;
+  background: #eceeeb;
+  border-color: #eceeeb;
+  color: #9aa0a6;
   cursor: not-allowed;
-  transform: none;
 }
 
 .btn-add i {
@@ -934,32 +1271,44 @@ const getTicketText = (count: number): string => {
 }
 
 .btn-quantity {
-  font-size: 1.1rem;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #dbff06;
+  color: #0b0b0b;
+  font-size: 0.8rem;
   font-weight: 800;
-  margin-left: 0.25rem;
+}
+
+.btn-add:hover:not(:disabled) .btn-quantity,
+.btn-add:focus-visible:not(:disabled) .btn-quantity {
+  background: #0b0b0b;
+  color: #dbff06;
 }
 
 .btn-cancel {
-  flex: 1;
-  padding: 0.7rem 1rem;
-  border-radius: 10px;
-  border: 2px solid #1a1a1a;
+  min-height: 44px;
+  padding: 0.6rem 1rem;
+  border-radius: 14px;
+  border: 1px solid transparent;
   background: transparent;
-  color: #1a1a1a;
+  color: #3c4043;
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
 .btn-cancel:hover,
 .btn-cancel:active,
-.btn-cancel:focus {
-  background: #DBFF06;
-  border-color: #DBFF06;
-  color: #000;
-  transform: translateY(-1px);
-  box-shadow: 0 3px 10px rgba(219, 255, 6, 0.3);
+.btn-cancel:focus-visible {
+  background: #f1f2ef;
+  color: #111;
+  outline: none;
 }
 
 /* Адаптивность */
@@ -968,50 +1317,144 @@ const getTicketText = (count: number): string => {
     margin: 0.5rem;
     max-width: calc(100vw - 1rem);
     max-height: calc(100vh - 2rem);
+    border-radius: 20px;
   }
 
   .dance-floor-modal-header {
-    padding: 1rem 1rem 0.5rem;
+    padding: 16px 16px;
   }
 
   .dance-floor-modal-body {
-    padding: 0.8rem;
+    padding: 18px 16px 6px;
   }
 
   .dance-floor-modal-footer {
-    padding: 0.8rem 1rem 1.2rem;
-    margin-top: 1rem;
-    flex-direction: row;
-    gap: 0.4rem;
-  }
-
-  .btn-cancel,
-  .btn-add {
-    padding: 0.8rem 0.8rem;
-    font-size: 0.85rem;
+    padding: 12px 16px 16px;
   }
 
   .price-amount {
-    font-size: 1.8rem;
-  }
-
-  .quantity-controls {
-    gap: 0.3rem;
-  }
-
-  .quantity-btn {
-    width: 40px;
-    height: 40px;
-    font-size: 1rem;
+    font-size: 1.75rem;
   }
 
   .dance-floor-modal-title {
-    font-size: 1rem;
+    font-size: 1.1rem;
   }
+}
 
-  .dance-floor-description {
-    font-size: 0.8rem;
-  }
+.close-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1090;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(6px);
+}
+
+.close-confirm {
+  width: 100%;
+  max-width: 420px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.close-confirm-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 22px;
+  background: #0b0b0b;
+  border-bottom: 3px solid #dbff06;
+  color: #fff;
+}
+
+.close-confirm-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #dbff06;
+  color: #0b0b0b;
+  font-size: 1.25rem;
+}
+
+.close-confirm-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.close-confirm-body {
+  padding: 20px 22px 8px;
+  color: #30332b;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.close-confirm-body p {
+  margin: 0;
+}
+
+.close-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 16px 22px 22px;
+}
+
+.close-confirm-stay,
+.close-confirm-leave {
+  min-height: 48px;
+  border-radius: 12px;
+  font-weight: 700;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.close-confirm-stay {
+  border: 1px solid #0b0b0b;
+  background: #0b0b0b;
+  color: #fff;
+}
+
+.close-confirm-stay:hover {
+  background: #dbff06;
+  border-color: #dbff06;
+  color: #0b0b0b;
+}
+
+.close-confirm-leave {
+  border: 1px solid #d0d3d6;
+  background: #fff;
+  color: #1f2328;
+}
+
+.close-confirm-leave:hover {
+  border-color: #1f2328;
+  background: #f3f4f5;
+}
+
+.dance-floor-remaining {
+  margin-top: 6px;
+  color: #5f6368;
+  font-size: 0.82rem;
+}
+
+.dance-floor-hold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -6px 0 16px;
+  color: #30332b;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 </style>
 

@@ -37,6 +37,10 @@ server {
         proxy_next_upstream error timeout invalid_header http_500 http_502 http_503;
     }
 
+    location ^~ /uploads/scheme-requests/ {
+        return 404;
+    }
+
     location ^~ /uploads/ {
         alias /var/www/uploads/;
         default_type image/svg+xml;

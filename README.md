@@ -45,8 +45,11 @@ infrastructure/
 - `POST /api/reservations` — создать резерв (до 10 мест).
 - `POST /api/admin/reservations/{id}/confirm|cancel` — менеджер подтверждает/отменяет.
 - `POST /api/telegram/webhook` — callback от Telegram.
-- `POST /api/checkin` — проверка билета QR.
-- `POST /api/auth/login` — JWT для админки.
+- `GET /api/checkin/events` — мероприятия для проверки билетов.
+- `GET /api/checkin/stats` — продано, прошли и ещё не сканировали.
+- `POST /api/checkin` — проверка билета QR выбранного мероприятия.
+- `POST /api/auth/login` — проверка логина и пароля, затем код в Telegram.
+- `POST /api/auth/login/verify` — JWT после верного кода.
 
 Swagger UI: `http://localhost:8080/swagger-ui/index.html`.
 

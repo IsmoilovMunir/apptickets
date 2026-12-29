@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
@@ -41,4 +42,28 @@ public class Organizer {
 
     @Column(name = "created_at")
     private Instant createdAt;
+
+    @Column(name = "fee_percent", nullable = false)
+    @Builder.Default
+    private BigDecimal feePercent = BigDecimal.ZERO;
+
+    @Column(name = "payout_card_holder")
+    private String payoutCardHolder;
+
+    @Column(name = "payout_card_bank", length = 128)
+    private String payoutCardBank;
+
+    @Column(name = "payout_card_number", length = 19)
+    private String payoutCardNumber;
+
+    @Column(name = "payout_card_enabled", nullable = false)
+    @Builder.Default
+    private boolean payoutCardEnabled = false;
+
+    @Column(name = "tips_link_enabled", nullable = false)
+    @Builder.Default
+    private boolean tipsLinkEnabled = false;
+
+    @Column(name = "tips_link", length = 500)
+    private String tipsLink;
 }

@@ -10,7 +10,10 @@ public record ReservationResponse(
         UUID reservationId,
         ReservationStatus status,
         Instant expiresAt,
-        List<SeatDto> seats
+        List<SeatDto> seats,
+        String paymentStatus,
+        Integer paymentAmountCents,
+        String paymentUrl
 ) {
 }
 

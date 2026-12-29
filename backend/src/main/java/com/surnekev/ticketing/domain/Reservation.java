@@ -42,6 +42,10 @@ public class Reservation {
     @JoinColumn(name = "concert_id")
     private Concert concert;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "session_id")
+    private ConcertSession session;
+
     @Column(name = "buyer_name")
     private String buyerName;
 
@@ -65,6 +69,72 @@ public class Reservation {
 
     @Column(name = "created_by")
     private String createdBy;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 32)
+    @Builder.Default
+    private PaymentStatus paymentStatus = PaymentStatus.AWAITING;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 32)
+    private PaymentMethod paymentMethod;
+
+    @Column(name = "payment_amount_cents")
+    private Integer paymentAmountCents;
+
+    @Column(name = "paid_at")
+    private Instant paidAt;
+
+    @Column(name = "payment_reference", length = 128)
+    private String paymentReference;
+
+    @Column(name = "promo_code_id")
+    private Long promoCodeId;
+
+    @Column(name = "discount_percent")
+    private Integer discountPercent;
+
+    @Column(name = "payout_card_holder")
+    private String payoutCardHolder;
+
+    @Column(name = "payout_card_bank", length = 128)
+    private String payoutCardBank;
+
+    @Column(name = "payout_card_number", length = 19)
+    private String payoutCardNumber;
+
+    @Column(name = "tips_link", length = 500)
+    private String tipsLink;
+
+    @Column(name = "payment_receipt_path")
+    private String paymentReceiptPath;
+
+    @Column(name = "payment_receipt_content_type", length = 64)
+    private String paymentReceiptContentType;
+
+    @Column(name = "payment_receipt_uploaded_at")
+    private Instant paymentReceiptUploadedAt;
+
+    @Column(name = "payment_receipt_status", length = 32)
+    private String paymentReceiptStatus;
+
+    @Column(name = "bank_matched_at")
+    private Instant bankMatchedAt;
+
+    @Column(name = "payment_receipt_check_status", length = 32)
+    private String paymentReceiptCheckStatus;
+
+    @Column(name = "payment_receipt_amount_cents")
+    private Integer paymentReceiptAmountCents;
+
+    @Column(name = "payment_receipt_paid_at")
+    private Instant paymentReceiptPaidAt;
+
+    @Column(name = "payment_receipt_amount_matches")
+    private Boolean paymentReceiptAmountMatches;
+
+    @Column(name = "payment_receipt_check_note", length = 500)
+    private String paymentReceiptCheckNote;
 
     @ManyToMany
     @JoinTable(name = "reservation_seats",

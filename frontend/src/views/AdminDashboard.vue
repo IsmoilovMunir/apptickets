@@ -1,42 +1,88 @@
 <template>
-  <section class="py-5">
+  <section class="admin-page" :class="{ 'py-5': isAuthenticated, 'admin-page--login': !isAuthenticated }">
     <div class="container-fluid">
       <!-- Форма входа -->
-      <div v-if="!isAuthenticated" class="card shadow-sm border-0 rounded-4 mb-4" style="max-width: 600px; margin: 0 auto;">
-        <div class="card-body">
-          <h2 class="h5 mb-3">Вход для менеджеров</h2>
-          <form class="row g-3" @submit.prevent="handleLogin">
-            <div class="col-md-4">
-              <label class="form-label">Логин</label>
-              <input v-model="username" class="form-control" required />
+      <div v-if="!isAuthenticated" class="admin-login">
+        <div class="admin-login__card">
+          <div class="admin-login__accent"></div>
+          <div class="admin-login__icon"><i class="bi bi-person-lock"></i></div>
+          <h2 class="admin-login__title">Вход в кабинет</h2>
+          <p class="admin-login__subtitle">{{ loginSubtitle }}</p>
+
+          <form v-if="loginStep === 'credentials'" class="admin-login__form" @submit.prevent="handleLogin">
+            <div>
+              <label class="form-label" for="admin-login-username">Логин</label>
+              <input id="admin-login-username" v-model="username" class="form-control" required autocomplete="username" placeholder="Введите логин" />
             </div>
-            <div class="col-md-4">
-              <label class="form-label">Пароль</label>
-              <input type="password" v-model="password" class="form-control" required />
+            <div>
+              <label class="form-label" for="admin-login-password">Пароль</label>
+              <input id="admin-login-password" type="password" v-model="password" class="form-control" required autocomplete="current-password" placeholder="Введите пароль" />
             </div>
-            <div class="col-md-4 d-flex align-items-end">
-              <button class="btn btn-primary w-100" :disabled="adminStore.loading">
-                <span v-if="adminStore.loading" class="spinner-border spinner-border-sm me-2"></span>
-                Войти
-              </button>
-            </div>
+            <button class="btn btn-primary admin-login__submit" :disabled="loginBusy">
+              <span v-if="loginBusy" class="spinner-border spinner-border-sm me-2"></span>
+              Войти
+            </button>
           </form>
-          <p v-if="adminStore.error" class="text-danger mt-3">{{ adminStore.error }}</p>
+
+          <div v-else-if="loginStep === 'telegram'" class="admin-login__form">
+            <p class="admin-login__hint">Откройте бота кнопкой ниже и нажмите Start. После привязки код входа придёт в Telegram.</p>
+            <a
+              v-if="loginChallenge?.telegramLink"
+              class="btn btn-primary admin-login__submit"
+              :href="loginChallenge.telegramLink"
+              target="_blank"
+              rel="noopener"
+            >
+              Открыть Telegram-бота
+            </a>
+            <p class="admin-login__wait">Ждём подтверждение в Telegram…</p>
+            <button type="button" class="btn btn-outline-secondary admin-login__submit" @click="resetLogin">Назад</button>
+          </div>
+
+          <form v-else class="admin-login__form" @submit.prevent="handleVerifyCode">
+            <p class="admin-login__hint">{{ loginCodeHint }}</p>
+            <div>
+              <label class="form-label" for="admin-login-code">Код из Telegram</label>
+              <input
+                id="admin-login-code"
+                v-model="loginCode"
+                class="form-control admin-login__code"
+                required
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                pattern="\d{6}"
+                placeholder="000000"
+              />
+            </div>
+            <button class="btn btn-primary admin-login__submit" :disabled="loginBusy">
+              <span v-if="loginBusy" class="spinner-border spinner-border-sm me-2"></span>
+              Подтвердить
+            </button>
+            <button type="button" class="btn btn-outline-secondary admin-login__submit" :disabled="loginBusy" @click="handleResendCode">
+              Отправить код ещё раз
+            </button>
+            <button type="button" class="btn btn-link admin-login__back" @click="resetLogin">Войти другим логином</button>
+          </form>
+
+          <p v-if="loginError" class="admin-login__error">
+            <i class="bi bi-exclamation-circle me-1"></i>{{ loginError }}
+          </p>
         </div>
       </div>
 
       <!-- Дашборд -->
-      <div v-else class="admin-dashboard">
+      <div v-else class="admin-dashboard" :class="{ 'admin-dashboard--section': isSectionPage }">
         <div class="row g-4">
           <!-- Левая часть: Дашборд с карточками -->
-          <div class="col-lg-4" :class="{ 'col-lg-8': activeSection }">
+          <div v-if="!isSectionPage" class="col-12">
             <div class="mb-4">
-              <h2 class="h4 mb-1">Панель управления</h2>
+              <h2 class="h4 mb-1">Обзор</h2>
               <p class="text-body-secondary small mb-0">Выберите раздел для работы</p>
             </div>
             
-          <div class="row g-3">
-              <div class="col-md-6 col-lg-12" v-for="section in dashboardSections" :key="section.key">
+          <div class="row g-3 admin-overview-grid">
+              <div class="col-md-6 col-xl-4" v-for="section in dashboardSections" :key="section.key">
                 <RouterLink v-if="section.link" :to="section.link" class="text-decoration-none">
                   <div 
                     class="dashboard-card card h-100 border-0 shadow-sm"
@@ -58,11 +104,14 @@
                     </div>
                   </div>
                 </RouterLink>
-                <div 
+                <RouterLink
                   v-else
+                  :to="sectionPaths[section.key] || '/admin'"
+                  class="text-decoration-none d-block h-100"
+                >
+                <div
                   class="dashboard-card card h-100 border-0 shadow-sm"
                   :class="{ 'active': activeSection === section.key }"
-                  @click="openSection(section.key)"
                 >
                   <div class="card-body p-4">
                     <div class="d-flex align-items-center mb-3">
@@ -77,30 +126,42 @@
                     <div class="d-flex align-items-center justify-content-between">
                       <span class="badge bg-secondary">{{ getSectionCount(section.key) }}</span>
                       <i class="bi bi-chevron-right"></i>
-            </div>
-          </div>
+                    </div>
+                  </div>
                 </div>
+                </RouterLink>
               </div>
             </div>
           </div>
 
           <!-- Правая часть: Боковая панель с контентом -->
-          <div v-if="activeSection" class="col-lg-4 sidebar-panel">
+          <div v-if="activeSection" class="col-12 sidebar-panel">
             <div class="card border-0 shadow-sm h-100">
               <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center">
               <div>
                   <h3 class="h5 mb-0">{{ getSectionTitle(activeSection) }}</h3>
                   <p class="text-body-secondary small mb-0">{{ getSectionDescription(activeSection) }}</p>
               </div>
-                <button class="btn btn-sm btn-outline-secondary" @click="closeSection">
+                <RouterLink v-if="isSectionPage" to="/admin" class="btn btn-sm btn-outline-secondary">
+                  <i class="bi bi-arrow-left me-1"></i>
+                  К обзору
+                </RouterLink>
+                <button v-else class="btn btn-sm btn-outline-secondary" @click="closeSection">
                   <i class="bi bi-x-lg"></i>
                 </button>
               </div>
-              <div class="card-body p-4" style="max-height: calc(100vh - 200px); overflow-y: auto;">
+              <div class="card-body p-4 section-panel-body">
                 <!-- Билеты -->
                 <div v-if="activeSection === 'tickets'">
+                  <div v-if="ticketSearchQuery" class="admin-filter-note">
+                    <span>
+                      <i class="bi bi-funnel me-1"></i>
+                      Показаны билеты по запросу «{{ ticketSearchQuery }}»: {{ visibleTicketCount }}
+                    </span>
+                    <RouterLink to="/admin/tickets" class="admin-filter-note__reset">Показать все</RouterLink>
+                  </div>
                   <div class="d-flex justify-content-between align-items-center mb-3">
-                    <span class="text-body-secondary small">Всего билетов: {{ tickets.length }}</span>
+                    <span class="text-body-secondary small">Всего билетов: {{ ticketSearchQuery ? visibleTicketCount : tickets.length }}</span>
               <button class="btn btn-outline-primary btn-sm" :disabled="ticketsLoading" @click="refreshTickets">
                 <span v-if="ticketsLoading" class="spinner-border spinner-border-sm me-2"></span>
                 Обновить
@@ -759,7 +820,7 @@
                             Телефон: {{ ticket.buyerPhone }}
                           </p>
                           <p class="mb-1 small" v-if="ticket.seat">
-                            Место: Стол {{ ticket.seat.tableNumber }}, место {{ ticket.seat.chairNumber }}
+                            Место: {{ formatSeatPlace(ticket.seat) }}
                           </p>
                           <p class="mb-0 small text-body-secondary" v-if="ticket.checkedInAt">
                             Использован: {{ formatDate(ticket.checkedInAt) }}
@@ -1126,22 +1187,12 @@
                                 <small v-if="posterUploading" class="text-body-secondary">Загрузка...</small>
                               </div>
                               <div class="col-12">
-                                <label class="form-label small">Схема продаж (SVG)</label>
-                                <div v-if="concertForm.salesSchemeUrl" class="mb-2">
-                                  <a :href="concertForm.salesSchemeUrl" target="_blank" class="btn btn-sm btn-outline-primary">
-                                    <i class="bi bi-eye me-1"></i>
-                                    Просмотреть схему
-                                  </a>
-                                </div>
-                                <input
-                                  type="file"
-                                  accept=".svg,image/svg+xml"
-                                  @change="handleSchemeUpload"
-                                  class="form-control form-control-sm"
-                                  :disabled="schemeUploading"
+                                <ConcertSchemePicker
+                                  :model-value="concertForm.salesSchemeUrl || ''"
+                                  v-model:pending-scheme="pendingDashboardScheme"
+                                  :concert-id="editingConcert?.id ?? null"
+                                  @update:model-value="concertForm.salesSchemeUrl = $event"
                                 />
-                                <small v-if="schemeUploading" class="text-body-secondary">Загрузка...</small>
-                                <small class="text-body-secondary d-block">Только SVG файлы</small>
                               </div>
                             </div>
                             <div class="mt-3">
@@ -1382,9 +1433,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
-import { RouterLink, useRoute } from 'vue-router';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useAdminStore } from '../stores/adminStore';
+import ConcertSchemePicker from '../components/ConcertSchemePicker.vue';
+import { formatSeatPlace } from '../utils/seatLabel';
+import { orderNumberMatches, publicOrderNumber } from '../utils/orderNumber';
+import { sectionPaths, sectionTitles } from '../utils/adminNavigation';
 import { useSeatStore } from '../stores/seatStore';
 import {
   apiClient,
@@ -1400,6 +1455,10 @@ import {
   assignSeatCategory,
   overrideSeatPrice,
   changePassword,
+  fetchLoginChallenge,
+  resendLoginCode,
+  verifyLoginCode,
+  type LoginChallenge,
   requestManagerRegistration,
   confirmManagerRegistration,
   fetchAdminUsers,
@@ -1417,7 +1476,8 @@ import {
   updateConcert,
   deleteConcert,
   uploadPoster,
-  uploadScheme,
+  assignConcertScheme,
+  type HallScheme,
   bulkCreateSeats,
   blockSeat,
   unblockSeat,
@@ -1430,9 +1490,32 @@ import type { Ticket, Seat, SeatCategorySummary, SeatTableAssignment, AdminUser,
 
 const adminStore = useAdminStore();
 const route = useRoute();
+const router = useRouter();
+
+const goAfterLogin = async () => {
+  if (route.query.next === '/checkin') {
+    await router.push('/checkin');
+  }
+};
 
 const username = ref('');
 const password = ref('');
+const loginStep = ref<'credentials' | 'telegram' | 'code'>('credentials');
+const loginChallenge = ref<LoginChallenge | null>(null);
+const loginCode = ref('');
+const loginBusy = ref(false);
+const loginError = ref('');
+let loginPollTimer: number | null = null;
+const loginSubtitle = computed(() => {
+  if (loginStep.value === 'telegram') return 'Привяжите Telegram, чтобы получить код входа';
+  if (loginStep.value === 'code') return 'Введите код из Telegram';
+  return 'Для администраторов, менеджеров и организаторов';
+});
+const loginCodeHint = computed(() =>
+  loginChallenge.value?.codeSent
+    ? 'Код из 6 цифр отправлен в ваш Telegram. Он действует 5 минут.'
+    : 'Telegram привязан. Если код не пришёл, отправьте его ещё раз.'
+);
 const reservationId = ref('');
 const cancelReservationId = ref('');
 const cancelReason = ref('customer request');
@@ -1558,8 +1641,8 @@ const dashboardSections = computed(() => {
     },
     {
       key: 'reservations',
-      title: 'Резервы',
-      description: 'Подтверждение и отмена',
+      title: 'Заказы',
+      description: 'Подтверждение и отмена заказов',
       icon: 'bi bi-calendar-check',
       iconClass: 'text-success'
     },
@@ -1572,7 +1655,7 @@ const dashboardSections = computed(() => {
     },
     {
       key: 'users',
-      title: 'Пользователи',
+      title: 'Пользователи и роли',
       description: 'Управление менеджерами',
       icon: 'bi bi-people',
       iconClass: 'text-warning'
@@ -1586,8 +1669,8 @@ const dashboardSections = computed(() => {
     },
     {
       key: 'concerts-link',
-      title: 'Концерты',
-      description: 'Создание и управление концертами',
+      title: 'Мероприятия',
+      description: 'Создание и управление мероприятиями',
       icon: 'bi bi-music-note-beamed',
       iconClass: 'text-purple',
       link: '/admin/concerts'
@@ -1627,11 +1710,35 @@ const checkAdminAccess = async () => {
   }
 };
 
+const ticketSearchQuery = computed(() =>
+  activeSection.value === 'tickets' && typeof route.query.q === 'string' ? route.query.q.trim() : ''
+);
+
+const ticketMatchesSearch = (ticket: Ticket) => {
+  const query = ticketSearchQuery.value.toLocaleLowerCase('ru-RU');
+  if (!query) return true;
+  const queryDigits = query.replace(/\D/g, '');
+  return (
+    (ticket.buyerName || '').toLocaleLowerCase('ru-RU').includes(query) ||
+    ticket.id.toLocaleLowerCase('ru-RU').includes(query) ||
+    (ticket.reservationId || '').toLocaleLowerCase('ru-RU').includes(query) ||
+    orderNumberMatches(ticket.reservationId, query) ||
+    publicOrderNumber(ticket.reservationId).toLocaleLowerCase('ru-RU').includes(query) ||
+    (queryDigits.length >= 3 && (ticket.buyerPhone || '').replace(/\D/g, '').includes(queryDigits))
+  );
+};
+
 const ticketsByStatus = computed(() =>
   ticketSections.reduce<Record<string, Ticket[]>>((acc, section) => {
-    acc[section.key] = Array.isArray(tickets.value) ? tickets.value.filter((ticket) => ticket.status === section.key) : [];
+    acc[section.key] = Array.isArray(tickets.value)
+      ? tickets.value.filter((ticket) => ticket.status === section.key && ticketMatchesSearch(ticket))
+      : [];
     return acc;
   }, {})
+);
+
+const visibleTicketCount = computed(() =>
+  Object.values(ticketsByStatus.value).reduce((sum, list) => sum + list.length, 0)
 );
 
 const users = ref<AdminUser[]>([]);
@@ -1679,13 +1786,20 @@ const getSectionCount = (key: string) => {
 
 const getSectionTitle = (key: string) => {
   const section = dashboardSections.value.find(s => s.key === key);
-  return section?.title || '';
+  return section?.title || sectionTitles[key] || '';
 };
 
 const getSectionDescription = (key: string) => {
   const section = dashboardSections.value.find(s => s.key === key);
   return section?.description || '';
 };
+
+const isSectionPage = computed(() => typeof route.meta.section === 'string');
+const routeSection = computed(() => {
+  if (typeof route.meta.section === 'string') return route.meta.section;
+  if (route.path === '/admin' && typeof route.query.section === 'string') return route.query.section;
+  return null;
+});
 
 const openSection = (key: string) => {
   console.log('Opening section:', key);
@@ -1879,8 +1993,103 @@ const selectAllReserved = () => {
   selectedTicketIds.value = new Set(ids);
 };
 
+const loginMessage = (error: unknown, fallback: string) => {
+  const data = (error as { response?: { data?: { message?: string; error?: string } } })?.response?.data;
+  return data?.message || data?.error || fallback;
+};
+
+const stopLoginPoll = () => {
+  if (loginPollTimer != null) {
+    window.clearInterval(loginPollTimer);
+    loginPollTimer = null;
+  }
+};
+
+const resetLogin = () => {
+  stopLoginPoll();
+  loginStep.value = 'credentials';
+  loginChallenge.value = null;
+  loginCode.value = '';
+  loginBusy.value = false;
+  loginError.value = '';
+  password.value = '';
+};
+
+const applyLoginChallenge = (challenge: LoginChallenge) => {
+  loginChallenge.value = challenge;
+  if (challenge.telegramLinked || challenge.codeSent || challenge.status === 'CODE_REQUIRED') {
+    stopLoginPoll();
+    loginStep.value = 'code';
+    return;
+  }
+  loginStep.value = 'telegram';
+  stopLoginPoll();
+  loginPollTimer = window.setInterval(async () => {
+    if (!loginChallenge.value?.challengeId) return;
+    try {
+      const next = await fetchLoginChallenge(loginChallenge.value.challengeId);
+      applyLoginChallenge(next);
+    } catch (error) {
+      stopLoginPoll();
+      loginError.value = loginMessage(error, 'Время входа истекло. Введите логин и пароль снова');
+      loginStep.value = 'credentials';
+    }
+  }, 2000);
+};
+
 const handleLogin = async () => {
-  await adminStore.signIn(username.value, password.value);
+  loginBusy.value = true;
+  loginError.value = '';
+  try {
+    const result = await adminStore.signIn(username.value, password.value);
+    if (result.done) {
+      resetLogin();
+      await goAfterLogin();
+      return;
+    }
+    if (!result.challenge?.challengeId) {
+      loginError.value = 'Не удалось начать вход';
+      return;
+    }
+    applyLoginChallenge(result.challenge as LoginChallenge);
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    loginError.value = status === 401 || status === 403
+      ? 'Неверный логин или пароль'
+      : loginMessage(error, adminStore.error || 'Не удалось войти');
+  } finally {
+    loginBusy.value = false;
+  }
+};
+
+const handleVerifyCode = async () => {
+  if (!loginChallenge.value?.challengeId) return;
+  loginBusy.value = true;
+  loginError.value = '';
+  try {
+    const result = await verifyLoginCode(loginChallenge.value.challengeId, loginCode.value.trim());
+    adminStore.completeLogin(result.accessToken);
+    resetLogin();
+    await goAfterLogin();
+  } catch (error) {
+    loginError.value = loginMessage(error, 'Неверный код');
+  } finally {
+    loginBusy.value = false;
+  }
+};
+
+const handleResendCode = async () => {
+  if (!loginChallenge.value?.challengeId) return;
+  loginBusy.value = true;
+  loginError.value = '';
+  try {
+    const next = await resendLoginCode(loginChallenge.value.challengeId);
+    applyLoginChallenge(next);
+  } catch (error) {
+    loginError.value = loginMessage(error, 'Не удалось отправить код');
+  } finally {
+    loginBusy.value = false;
+  }
 };
 
 const handleChangePassword = async () => {
@@ -2088,7 +2297,7 @@ const cancelSelectedTickets = async () => {
 };
 
 const formatSeat = (ticket: Ticket) =>
-  ticket.seat ? `Стол ${ticket.seat.tableNumber}, место ${ticket.seat.chairNumber}` : '—';
+  ticket.seat ? formatSeatPlace(ticket.seat) : '—';
 
 const formatRub = (cents: number) =>
   new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(
@@ -2217,7 +2426,7 @@ const concertSaving = ref(false);
 const concertSaveError = ref('');
 const concertSaveSuccess = ref('');
 const posterUploading = ref(false);
-const schemeUploading = ref(false);
+const pendingDashboardScheme = ref<HallScheme | null>(null);
 
 const loadConcerts = async () => {
   concertsLoading.value = true;
@@ -2234,6 +2443,7 @@ const loadConcerts = async () => {
 
 const editConcert = (concert: Concert) => {
   editingConcert.value = concert;
+  pendingDashboardScheme.value = null;
   concertForm.value = {
     title: concert.title,
     slug: concert.slug,
@@ -2256,6 +2466,7 @@ const editConcert = (concert: Concert) => {
 const closeConcertModal = () => {
   showCreateConcert.value = false;
   editingConcert.value = null;
+  pendingDashboardScheme.value = null;
   concertForm.value = {
     title: '',
     slug: '',
@@ -2305,28 +2516,6 @@ const handlePosterUpload = async (event: Event) => {
   }
 };
 
-const handleSchemeUpload = async (event: Event) => {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
-  
-  if (!file.name.toLowerCase().endsWith('.svg')) {
-    concertSaveError.value = 'Только SVG файлы разрешены для схемы';
-    return;
-  }
-  
-  schemeUploading.value = true;
-  try {
-    const url = await uploadScheme(file);
-    concertForm.value.salesSchemeUrl = url;
-  } catch (error: any) {
-    concertSaveError.value = 'Не удалось загрузить схему: ' + (error.response?.data?.error || error.message);
-  } finally {
-    schemeUploading.value = false;
-    input.value = '';
-  }
-};
-
 const saveConcert = async () => {
   if (!concertForm.value.title || !concertForm.value.slug) {
     concertSaveError.value = 'Название и slug обязательны';
@@ -2351,9 +2540,12 @@ const saveConcert = async () => {
         ageRestriction: concertForm.value.ageRestriction || null,
         eventType: concertForm.value.eventType || null,
         posterUrl: concertForm.value.posterUrl || null,
-        salesSchemeUrl: concertForm.value.salesSchemeUrl || null
+        salesSchemeUrl: concertForm.value.salesSchemeUrl ?? ''
       };
       await updateConcert(editingConcert.value.id, updateData);
+      if (pendingDashboardScheme.value) {
+        await assignConcertScheme(editingConcert.value.id, pendingDashboardScheme.value.id);
+      }
       concertSaveSuccess.value = 'Концерт успешно обновлен';
     } else {
       const createData: CreateConcertRequest = {
@@ -2371,7 +2563,10 @@ const saveConcert = async () => {
         posterUrl: concertForm.value.posterUrl || null,
         salesSchemeUrl: concertForm.value.salesSchemeUrl || null
       };
-      await createConcert(createData);
+      const created = await createConcert(createData);
+      if (pendingDashboardScheme.value) {
+        await assignConcertScheme(created.id, pendingDashboardScheme.value.id);
+      }
       concertSaveSuccess.value = 'Концерт успешно создан';
     }
     
@@ -2801,29 +2996,37 @@ const createDanceFloorSeats = async () => {
   }
 };
 
+onUnmounted(() => {
+  stopLoginPoll();
+});
+
 onMounted(() => {
   if (isAuthenticated.value) {
     refreshTickets();
     loadSeatConfig();
     checkAdminAccess();
     
-    // Проверяем query параметр для автоматического открытия раздела
-    const section = route.query.section as string;
-    if (section) {
-      openSection(section);
+    if (routeSection.value) {
+      openSection(routeSection.value);
     }
+  }
+});
+
+watch(routeSection, (section) => {
+  if (!isAuthenticated.value) return;
+  if (section) {
+    openSection(section);
+  } else {
+    activeSection.value = null;
   }
 });
 
 watch(isAuthenticated, (newVal) => {
   if (newVal) {
     checkAdminAccess();
-    // Проверяем query параметр для автоматического открытия раздела после авторизации
-    const section = route.query.section as string;
-    if (section) {
-      // Небольшая задержка, чтобы данные успели загрузиться
+    if (routeSection.value) {
       setTimeout(() => {
-        openSection(section);
+        if (routeSection.value) openSection(routeSection.value);
       }, 100);
     }
   } else {
@@ -2895,10 +3098,181 @@ watch(isAuthenticated, (val) => {
 }
 
 .sidebar-panel {
-  position: sticky;
-  top: 20px;
   height: fit-content;
-  max-height: calc(100vh - 40px);
+}
+
+.admin-page {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.admin-page--login {
+  min-height: calc(100vh - 90px);
+  display: flex;
+  align-items: center;
+}
+
+.admin-login {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.admin-login__card {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  overflow: hidden;
+  padding: 36px 32px 32px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.admin-login__accent {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 6px;
+  background: #dbff06;
+}
+
+.admin-login__icon {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: #0b0b0b;
+  color: #dbff06;
+  font-size: 1.5rem;
+}
+
+.admin-login__title {
+  margin-bottom: 6px;
+  font-size: 1.55rem;
+  font-weight: 700;
+}
+
+.admin-login__subtitle {
+  margin-bottom: 26px;
+  color: #74786f;
+  font-size: 0.92rem;
+}
+
+.admin-login__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-login__form .form-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.admin-login__form .form-control {
+  min-height: 46px;
+  border-radius: 12px;
+  border-color: #dedfd9;
+}
+
+.admin-login__form .form-control:focus {
+  border-color: #0b0b0b;
+  box-shadow: 0 0 0 3px rgba(219, 255, 6, 0.55);
+}
+
+.admin-login__submit {
+  min-height: 48px;
+  margin-top: 6px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.admin-login__error {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff1f1;
+  color: #b42318;
+  font-size: 0.88rem;
+}
+
+.admin-login__hint,
+.admin-login__wait {
+  margin: 0;
+  color: #74786f;
+  font-size: 0.92rem;
+}
+
+.admin-login__code {
+  letter-spacing: 0.28em;
+  font-size: 1.2rem;
+  text-align: center;
+}
+
+.admin-login__back {
+  color: #74786f;
+  text-decoration: none;
+}
+
+.dashboard-card {
+  border-radius: 18px;
+  color: #141414;
+}
+
+.dashboard-card:hover {
+  border-color: #dbff06 !important;
+}
+
+.dashboard-card .section-icon {
+  background: #0b0b0b;
+  color: #dbff06 !important;
+}
+
+.section-panel-body {
+  overflow: visible;
+}
+
+.sidebar-panel > .card {
+  border-radius: 18px;
+}
+
+.admin-filter-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid #dbff06;
+  border-radius: 12px;
+  background: #f7fbd9;
+  font-size: 0.9rem;
+}
+
+.admin-filter-note__reset {
+  color: #0b0b0b;
+  font-weight: 600;
+}
+
+:global(.admin-event-filter) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid #dbff06;
+  border-radius: 10px;
+  background: #f7fbd9;
+  font-size: 0.85rem;
+}
+
+:global(.admin-event-filter a) {
+  color: #0b0b0b;
+  font-weight: 600;
 }
 
 .qr-preview img {

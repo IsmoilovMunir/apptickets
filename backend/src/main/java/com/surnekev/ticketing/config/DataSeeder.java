@@ -7,6 +7,7 @@ import com.surnekev.ticketing.domain.SeatStatus;
 import com.surnekev.ticketing.repository.ConcertRepository;
 import com.surnekev.ticketing.repository.SeatCategoryRepository;
 import com.surnekev.ticketing.repository.SeatRepository;
+import com.surnekev.ticketing.service.ConcertSessionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,7 @@ public class DataSeeder implements CommandLineRunner {
     private final ConcertRepository concertRepository;
     private final SeatCategoryRepository seatCategoryRepository;
     private final SeatRepository seatRepository;
+    private final ConcertSessionService concertSessionService;
 
     @Override
     public void run(String... args) {
@@ -69,6 +71,7 @@ public class DataSeeder implements CommandLineRunner {
                         .build()))
                 .toList();
 
+        var session = concertSessionService.createDefault(concert);
         List<Seat> seats = new ArrayList<>();
         for (int table = 0; table < 50; table++) {
             SeatCategory category;
@@ -83,6 +86,7 @@ public class DataSeeder implements CommandLineRunner {
             for (int chair = 0; chair < 10; chair++) {
                 seats.add(Seat.builder()
                         .concert(concert)
+                        .session(session)
                         .tableNumber(table + 1)
                         .chairNumber(chair + 1)
                         .category(category)

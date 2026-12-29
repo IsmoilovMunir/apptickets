@@ -21,7 +21,7 @@
       {{ holdLabel }}
     </text>
     <title>
-      Стол {{ seat.tableNumber }}, место {{ seat.chairNumber }} · {{ seat.categoryName }} ·
+      {{ formatSeatPlace(seat) }} · {{ seat.categoryName }} ·
       {{ formatPrice(seat.priceCents) }}
     </title>
   </g>
@@ -29,9 +29,11 @@
 
 <script setup lang="ts">
 import type { Seat } from '../types';
+import { formatSeatPlace } from '../utils/seatLabel';
 import { computed } from 'vue';
 
-import { resolveCategoryColor, resolveStatusColor } from '../utils/seatColors';
+import { useSeatStore } from '../stores/seatStore';
+import { resolveAvailableSeatColor } from '../utils/seatColors';
 
 const props = defineProps<{
   seat: Seat;
@@ -42,6 +44,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [];
 }>();
+
+const seatStore = useSeatStore();
 
 const angle = computed(() => ((props.seat.chairNumber - 1) / 10) * Math.PI * 2);
 const col = computed(() => (props.seat.tableNumber - 1) % 5);
@@ -66,9 +70,9 @@ const statusClass = computed(() => {
 
 const fillColor = computed(() => {
   if (props.seat.status === 'AVAILABLE') {
-    return resolveCategoryColor(props.seat.priceCents, props.seat.categoryColorHex);
+    return resolveAvailableSeatColor(props.seat.priceCents, props.seat.categoryColorHex, seatStore.priceColorMap);
   }
-  return resolveStatusColor(props.seat.status);
+  return 'var(--seat-blocked)';
 });
 
 const handleClick = () => {

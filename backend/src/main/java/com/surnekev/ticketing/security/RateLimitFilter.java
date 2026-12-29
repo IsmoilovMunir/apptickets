@@ -31,8 +31,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
                                     @NonNull HttpServletResponse response, 
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
         
-        // Применяем rate limiting только к эндпоинту логина
-        if ("/api/auth/login".equals(request.getRequestURI()) && "POST".equals(request.getMethod())) {
+        // Применяем rate limiting к логину и проверке кода
+        String uri = request.getRequestURI();
+        boolean limited = "POST".equals(request.getMethod())
+                && ("/api/auth/login".equals(uri) || "/api/auth/login/verify".equals(uri));
+        if (limited) {
             try {
                 String clientIp = getClientIp(request);
                 String key = RATE_LIMIT_PREFIX + clientIp;

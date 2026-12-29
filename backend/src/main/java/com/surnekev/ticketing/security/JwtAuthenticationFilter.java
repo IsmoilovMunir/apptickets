@@ -2,6 +2,7 @@ package com.surnekev.ticketing.security;
 
 import com.surnekev.ticketing.service.AdminUserService;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,8 +51,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 );
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+            } catch (ExpiredJwtException e) {
+                log.debug("Expired JWT token for request: {}", request.getRequestURI());
+                SecurityContextHolder.clearContext();
             } catch (Exception e) {
-                log.error("Error authenticating JWT token for request: {}", request.getRequestURI(), e);
+                log.warn("Invalid JWT token for request: {}: {}", request.getRequestURI(), e.getMessage());
                 SecurityContextHolder.clearContext();
             }
         }

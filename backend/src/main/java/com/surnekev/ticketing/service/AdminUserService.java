@@ -2,7 +2,11 @@ package com.surnekev.ticketing.service;
 
 import com.surnekev.ticketing.domain.AdminRole;
 import com.surnekev.ticketing.domain.AdminUser;
+import com.surnekev.ticketing.domain.Organizer;
+import com.surnekev.ticketing.dto.CreateAdminUserRequest;
+import com.surnekev.ticketing.dto.UpdateAdminUserRequest;
 import com.surnekev.ticketing.repository.AdminUserRepository;
+import com.surnekev.ticketing.repository.OrganizerRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,12 +17,15 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.surnekev.ticketing.dto.AdminUserDto;
 
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,6 +34,7 @@ import java.util.stream.Collectors;
 public class AdminUserService implements UserDetailsService {
 
     private final AdminUserRepository adminUserRepository;
+    private final OrganizerRepository organizerRepository;
     private final PasswordEncoder passwordEncoder;
     private final TelegramService telegramService;
 
@@ -102,16 +110,131 @@ public class AdminUserService implements UserDetailsService {
         log.info("Пароль успешно изменен для пользователя: {}", username);
     }
 
+    @Transactional(readOnly = true)
     public List<AdminUserDto> getAllUsers() {
-        return adminUserRepository.findAll().stream()
-                .map(user -> new AdminUserDto(
-                        user.getId(),
-                        user.getUsername(),
-                        user.getRoles() != null ? user.getRoles() : Set.of(),
-                        user.isEnabled(),
-                        user.getCreatedAt()
-                ))
+        return adminUserRepository.findAllWithOptionalOrganizer().stream()
+                .sorted((left, right) -> left.getUsername().compareToIgnoreCase(right.getUsername()))
+                .map(this::toDto)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AdminUserDto createUser(CreateAdminUserRequest request) {
+        String username = request.username().trim();
+        if (adminUserRepository.findByUsernameIgnoreCase(username).isPresent()) {
+            throw new IllegalArgumentException("Пользователь с таким логином уже существует");
+        }
+        Set<AdminRole> roles = normalizeRoles(request.roles());
+        Organizer organizer = organizerFor(roles, request.organizerId());
+        AdminUser user = adminUserRepository.save(AdminUser.builder()
+                .username(username)
+                .passwordHash(passwordEncoder.encode(request.password()))
+                .roles(roles)
+                .enabled(true)
+                .createdAt(Instant.now())
+                .organizer(organizer)
+                .build());
+        return toDto(user);
+    }
+
+    @Transactional
+    public AdminUserDto updateUser(UUID id, UpdateAdminUserRequest request, String actorUsername) {
+        AdminUser user = adminUserRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Пользователь не найден"));
+        boolean self = user.getUsername().equalsIgnoreCase(actorUsername);
+
+        if (request.roles() != null) {
+            Set<AdminRole> roles = normalizeRoles(request.roles());
+            if (self && user.getRoles() != null && user.getRoles().contains(AdminRole.ADMIN) && !roles.contains(AdminRole.ADMIN)) {
+                throw new IllegalArgumentException("Нельзя снять с себя роль администратора");
+            }
+            if (isLastEnabledAdmin(user) && !roles.contains(AdminRole.ADMIN)) {
+                throw new IllegalArgumentException("В системе должен остаться хотя бы один администратор");
+            }
+            user.setRoles(roles);
+            user.setOrganizer(organizerFor(roles, request.organizerId()));
+        }
+
+        if (request.enabled() != null) {
+            if (self && !request.enabled()) {
+                throw new IllegalArgumentException("Нельзя отключить собственный вход");
+            }
+            if (isLastEnabledAdmin(user) && !request.enabled()) {
+                throw new IllegalArgumentException("Нельзя отключить последнего администратора");
+            }
+            user.setEnabled(request.enabled());
+            if (user.getOrganizer() != null && user.getRoles() != null && user.getRoles().contains(AdminRole.ORGANIZER)
+                    && organizerAccountCount(user.getOrganizer().getId()) <= 1) {
+                user.getOrganizer().setEnabled(request.enabled());
+                organizerRepository.save(user.getOrganizer());
+            }
+        }
+
+        String password = request.password() == null ? null : request.password().trim();
+        if (password != null && !password.isBlank()) {
+            if (password.length() < 8) {
+                throw new IllegalArgumentException("Пароль должен быть от 8 до 72 символов");
+            }
+            user.setPasswordHash(passwordEncoder.encode(password));
+        }
+
+        return toDto(adminUserRepository.save(user));
+    }
+
+    private Set<AdminRole> normalizeRoles(Set<AdminRole> roles) {
+        if (roles == null || roles.isEmpty()) {
+            throw new IllegalArgumentException("Назначьте хотя бы одну роль");
+        }
+        return EnumSet.copyOf(roles);
+    }
+
+    private Organizer organizerFor(Set<AdminRole> roles, Long organizerId) {
+        boolean needsOrganizer = roles.contains(AdminRole.ORGANIZER);
+        boolean platform = roles.contains(AdminRole.ADMIN) || roles.contains(AdminRole.MANAGER);
+        if (platform && organizerId != null) {
+            throw new IllegalArgumentException("Администратора и менеджера нельзя привязать к организатору");
+        }
+        if (needsOrganizer && organizerId == null) {
+            throw new IllegalArgumentException("Для роли организатора выберите организатора");
+        }
+        if (organizerId == null) {
+            return null;
+        }
+        if (!needsOrganizer && !roles.contains(AdminRole.CHECKIN)) {
+            throw new IllegalArgumentException("К организатору можно привязать организатора или сотрудника на входе");
+        }
+        return organizerRepository.findById(organizerId)
+                .orElseThrow(() -> new IllegalArgumentException("Организатор не найден"));
+    }
+
+    private boolean isLastEnabledAdmin(AdminUser user) {
+        if (user.getRoles() == null || !user.getRoles().contains(AdminRole.ADMIN) || !user.isEnabled()) {
+            return false;
+        }
+        return adminUserRepository.findAll().stream()
+                .filter(AdminUser::isEnabled)
+                .filter(item -> item.getRoles() != null && item.getRoles().contains(AdminRole.ADMIN))
+                .count() <= 1;
+    }
+
+    private long organizerAccountCount(Long organizerId) {
+        return adminUserRepository.findByOrganizerId(organizerId).stream()
+                .filter(item -> item.getRoles() != null && item.getRoles().contains(AdminRole.ORGANIZER))
+                .count();
+    }
+
+    private AdminUserDto toDto(AdminUser user) {
+        Organizer organizer = user.getOrganizer();
+        return new AdminUserDto(
+                user.getId(),
+                user.getUsername(),
+                user.getRoles() != null ? user.getRoles() : Set.of(),
+                user.isEnabled(),
+                user.getCreatedAt(),
+                organizer == null ? null : organizer.getId(),
+                organizer == null ? null : organizer.getName(),
+                user.getTelegramChatId() != null && !user.getTelegramChatId().isBlank()
+        );
     }
 }
 

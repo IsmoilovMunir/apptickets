@@ -24,8 +24,13 @@ public interface SeatRepository extends JpaRepository<Seat, Long> {
 
     List<Seat> findAllByConcertId(Long concertId);
 
+    List<Seat> findAllBySessionId(Long sessionId);
+
     List<Seat> findByConcertIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
             Long concertId, Long categoryId, SeatStatus status, Pageable pageable);
+
+    List<Seat> findBySessionIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
+            Long sessionId, Long categoryId, SeatStatus status, Pageable pageable);
 
     Set<Seat> findByIdIn(Set<Long> ids);
 
@@ -35,10 +40,18 @@ public interface SeatRepository extends JpaRepository<Seat, Long> {
 
     List<Seat> findByConcertIdOrderByTableNumberAscChairNumberAsc(Long concertId);
 
+    List<Seat> findBySessionIdOrderByTableNumberAscChairNumberAsc(Long sessionId);
+
     List<Seat> findByConcertIdAndTableNumberIn(Long concertId, Collection<Integer> tableNumbers);
+
+    List<Seat> findBySessionIdAndTableNumberIn(Long sessionId, Collection<Integer> tableNumbers);
 
     List<Seat> findByConcertIdAndTableNumber(Long concertId, Integer tableNumber);
 
+    List<Seat> findBySessionIdAndTableNumber(Long sessionId, Integer tableNumber);
+
     Optional<Seat> findByConcertIdAndTableNumberAndChairNumber(Long concertId, Integer tableNumber, Integer chairNumber);
+
+    Optional<Seat> findBySessionIdAndTableNumberAndChairNumber(Long sessionId, Integer tableNumber, Integer chairNumber);
 }
 

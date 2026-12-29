@@ -10,6 +10,7 @@ public record AssignSeatCategoryRequest(
         @NotNull
         Long seatCategoryId,
         Long concertId,
+        Long sessionId,
         @NotEmpty
         List<@Min(1) Integer> tableNumbers
 ) {

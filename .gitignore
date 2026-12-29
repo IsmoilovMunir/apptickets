@@ -39,6 +39,7 @@ infrastructure/backup.sql
 
 # Загруженные пользователем файлы (постеры, схемы)
 uploads/
+uploads-private/
 infrastructure/data/
 
 # Setup scripts (optional - можно оставить или убрать)

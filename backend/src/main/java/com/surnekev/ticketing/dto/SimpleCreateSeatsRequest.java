@@ -13,6 +13,7 @@ import java.util.List;
  */
 public record SimpleCreateSeatsRequest(
         @NotNull Long concertId,
+        Long sessionId,
         @NotEmpty @Valid List<CategoryQuantityItem> categories
 ) {
     public record CategoryQuantityItem(

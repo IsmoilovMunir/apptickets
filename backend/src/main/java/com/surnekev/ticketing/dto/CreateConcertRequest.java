@@ -21,6 +21,9 @@ public record CreateConcertRequest(
     String posterUrl,
     String salesSchemeUrl,
     Boolean simpleMode,
-    String telegramManagerChatIds
+    String telegramManagerChatIds,
+    Boolean published,
+    Long venueId,
+    Long organizerId
 ) {
 }

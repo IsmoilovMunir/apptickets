@@ -1,8 +1,10 @@
 package com.surnekev.ticketing.repository;
 
+import com.surnekev.ticketing.domain.PaymentStatus;
 import com.surnekev.ticketing.domain.Reservation;
 import com.surnekev.ticketing.domain.ReservationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -21,7 +23,21 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
 
     Optional<Reservation> findByIdAndStatus(UUID id, ReservationStatus status);
 
+    List<Reservation> findByPaymentStatus(PaymentStatus paymentStatus);
+
     @Query(value = "SELECT COUNT(*) FROM reservations WHERE promo_code_id = :promoCodeId", nativeQuery = true)
     long countByPromoCodeId(@Param("promoCodeId") Long promoCodeId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            DELETE FROM reservation_seats
+            WHERE reservation_id IN (SELECT id FROM reservations WHERE concert_id = :concertId)
+               OR seat_id IN (SELECT id FROM seats WHERE concert_id = :concertId)
+            """, nativeQuery = true)
+    int deleteSeatLinksByConcertId(@Param("concertId") Long concertId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "DELETE FROM reservations WHERE concert_id = :concertId", nativeQuery = true)
+    int deleteByConcertId(@Param("concertId") Long concertId);
 }
 

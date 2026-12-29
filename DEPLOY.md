@@ -32,7 +32,7 @@ REDIS_PASSWORD=
 
 # JWT
 JWT_SECRET=<случайная-строка-минимум-32-символа>
-JWT_TTL_SECONDS=1800
+JWT_TTL_SECONDS=43200
 
 # Админ
 ADMIN_DEFAULT_PASSWORD=<пароль-для-первого-админа>

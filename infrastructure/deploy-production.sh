@@ -42,7 +42,7 @@ if [ -z "$ADMIN_DEFAULT_PASSWORD" ] || [ "$ADMIN_DEFAULT_PASSWORD" = "change_me_
     exit 1
 fi
 
-mkdir -p ssl data/uploads
+mkdir -p ssl data/uploads data/uploads-private
 
 echo "📦 Загрузка образов и запуск..."
 docker compose -f docker-compose.prod.yml pull

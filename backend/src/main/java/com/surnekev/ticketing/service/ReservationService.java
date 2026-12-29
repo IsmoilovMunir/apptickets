@@ -1,6 +1,8 @@
 package com.surnekev.ticketing.service;
 
+import com.surnekev.ticketing.domain.ActionKind;
 import com.surnekev.ticketing.domain.Concert;
+import com.surnekev.ticketing.domain.Organizer;
 import com.surnekev.ticketing.domain.Reservation;
 import com.surnekev.ticketing.domain.ReservationStatus;
 import com.surnekev.ticketing.domain.Seat;
@@ -53,22 +55,48 @@ public class ReservationService {
     private final TicketRepository ticketRepository;
     private final JdbcTemplate jdbcTemplate;
     private final EmailService emailService;
+    private final SeatSelectionHoldService selectionHoldService;
+    private final PaymentService paymentService;
+    private final PaymentReviewService paymentReviewService;
+    private final ConcertSessionService concertSessionService;
+    private final ActionLogService actionLogService;
+    private final PromoCodeService promoCodeService;
 
     @Value("${seatmap.hold-ttl-seconds:86400}")
     private long holdTtlSeconds;
 
-    private Set<Long> resolveSeatIds(CreateReservationRequest request, Long concertId) {
+    private Set<Long> resolveSeatIds(CreateReservationRequest request, Long concertId, Long sessionId, Set<Long> ownHeldSeatIds) {
         if (request.seatIds() != null && !request.seatIds().isEmpty()) {
             return new HashSet<>(request.seatIds());
         }
         if (request.categoryQuantities() != null && !request.categoryQuantities().isEmpty()) {
             Set<Long> result = new HashSet<>();
+            List<Seat> ownHeldSeats = ownHeldSeatIds.isEmpty()
+                    ? List.of()
+                    : new java.util.ArrayList<>(seatRepository.findByIdIn(ownHeldSeatIds));
             for (CategoryQuantityRequest cq : request.categoryQuantities()) {
                 if (cq.quantity() <= 0) continue;
-                List<Seat> available = seatRepository.findByConcertIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
-                        concertId, cq.categoryId(), SeatStatus.AVAILABLE, PageRequest.of(0, cq.quantity()));
-                // Один билет — один стул, даже если запрос вернул весь стол.
-                List<Seat> chosen = available.stream().limit(cq.quantity()).toList();
+                List<Seat> chosen = new java.util.ArrayList<>(ownHeldSeats.stream()
+                        .filter(seat -> seat.getCategory() != null && cq.categoryId().equals(seat.getCategory().getId()))
+                        .filter(seat -> !result.contains(seat.getId()))
+                        .sorted(java.util.Comparator.comparingInt(Seat::getTableNumber)
+                                .thenComparingInt(Seat::getChairNumber)
+                                .thenComparing(Seat::getId))
+                        .limit(cq.quantity())
+                        .toList());
+                if (chosen.size() < cq.quantity()) {
+                    List<Seat> available = sessionId == null
+                            ? seatRepository.findByConcertIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
+                                    concertId, cq.categoryId(), SeatStatus.AVAILABLE, PageRequest.of(0, cq.quantity()))
+                            : seatRepository.findBySessionIdAndCategory_IdAndStatusOrderByTableNumberAscChairNumberAscIdAsc(
+                                    sessionId, cq.categoryId(), SeatStatus.AVAILABLE, PageRequest.of(0, cq.quantity()));
+                    for (Seat seat : available) {
+                        if (chosen.size() >= cq.quantity()) break;
+                        if (chosen.stream().noneMatch(item -> item.getId().equals(seat.getId())) && !result.contains(seat.getId())) {
+                            chosen.add(seat);
+                        }
+                    }
+                }
                 if (chosen.size() < cq.quantity()) {
                     throw new IllegalStateException("Not enough available seats for category " + cq.categoryId()
                             + ": requested " + cq.quantity() + ", available " + chosen.size());
@@ -97,13 +125,21 @@ public class ReservationService {
             throw new IllegalArgumentException("Укажите почту в формате name@mail.ru");
         }
 
-        Concert concert = concertRepository.findById(request.concertId())
+        Concert concert = concertRepository.findByIdForUpdate(request.concertId())
                 .orElseThrow(() -> new IllegalArgumentException("Concert not found"));
         if (!concert.isPublished()) {
             throw new IllegalArgumentException("Concert not found");
         }
 
-        Set<Long> seatIds = resolveSeatIds(request, concert.getId());
+        var session = concertSessionService.lookup(concert.getId(), request.sessionId(), true);
+        if (session != null && !session.isSalesOpen()) {
+            throw new IllegalStateException("Продажа билетов на этот сеанс закрыта");
+        }
+        Long sessionId = session == null ? null : session.getId();
+
+        selectionHoldService.releaseExpiredHolds();
+        Set<Long> ownHeldSeatIds = selectionHoldService.heldSeatIds(concert.getId(), request.holdToken());
+        Set<Long> seatIds = resolveSeatIds(request, concert.getId(), sessionId, ownHeldSeatIds);
         if (seatIds.size() > 10) {
             throw new IllegalArgumentException("Maximum of 10 seats per reservation");
         }
@@ -116,10 +152,19 @@ public class ReservationService {
         if (seats.stream().anyMatch(seat -> !seat.getConcert().getId().equals(concert.getId()))) {
             throw new IllegalArgumentException("Seat does not belong to concert");
         }
+        if (sessionId != null && seats.stream().anyMatch(seat -> seat.getSession() != null && !sessionId.equals(seat.getSession().getId()))) {
+            throw new IllegalArgumentException("Seat does not belong to session");
+        }
 
         if (seats.stream().anyMatch(seat -> seat.getStatus() == SeatStatus.SOLD || seat.getStatus() == SeatStatus.BLOCKED)) {
             throw new IllegalStateException("Seat already sold or blocked");
         }
+
+        if (seats.stream().anyMatch(seat -> seat.getStatus() == SeatStatus.HELD && !ownHeldSeatIds.contains(seat.getId()))) {
+            throw new IllegalStateException("Seats already held");
+        }
+
+        selectionHoldService.consumeForReservation(concert.getId(), seatIds, request.holdToken());
 
         UUID reservationId = UUID.randomUUID();
         boolean locked = seatHoldService.acquire(seatIds, reservationId.toString());
@@ -133,6 +178,7 @@ public class ReservationService {
         Reservation reservation = Reservation.builder()
                 .id(reservationId)
                 .concert(concert)
+                .session(session)
                 .buyerName(request.buyerName().trim())
                 .buyerPhone(buyerPhone)
                 .buyerEmail(buyerEmail)
@@ -141,12 +187,24 @@ public class ReservationService {
                 .createdAt(now)
                 .seats(seats)
                 .build();
+        snapshotPayoutCard(reservation, concert.getOrganizer());
 
         var previousStatuses = seats.stream().collect(Collectors.toMap(Seat::getId, Seat::getStatus));
         seats.forEach(seat -> seat.setStatus(SeatStatus.HELD));
         Reservation saved = reservationRepository.save(reservation);
         seatRepository.saveAll(seats);
         ticketService.createDraftTickets(saved);
+        if (StringUtils.hasText(request.promoCode())) {
+            var promo = promoCodeService.consume(request.promoCode());
+            saved.setPromoCodeId(promo.getId());
+            saved.setDiscountPercent(promo.getDiscountPercent());
+            int original = seats.stream().mapToInt(seat -> seat.getPriceOverrideCents() != null
+                    ? seat.getPriceOverrideCents()
+                    : seat.getCategory() == null ? 0 : seat.getCategory().getPriceCents()).sum();
+            saved.setPaymentAmountCents(promoCodeService.discountedAmount(promo, List.copyOf(seats), original));
+            reservationRepository.save(saved);
+        }
+        paymentService.init(saved);
 
         publishSeatEvents(concert.getId(), seats, previousStatuses, SeatStatus.HELD, expiresAt);
         seatEventPublisher.publishReservation(concert.getId(), new ReservationCreatedEvent(saved.getId(),
@@ -166,6 +224,7 @@ public class ReservationService {
         if (reservation.getStatus() == ReservationStatus.CANCELLED || reservation.getStatus() == ReservationStatus.EXPIRED) {
             throw new IllegalStateException("Reservation cannot be confirmed in status " + reservation.getStatus());
         }
+        paymentReviewService.assertCanConfirm(reservation);
 
         List<UUID> reservedTicketIds = ticketRepository.findAllByReservationId(reservationId).stream()
                 .filter(ticket -> ticket.getStatus() == TicketStatus.RESERVED)
@@ -218,6 +277,7 @@ public class ReservationService {
             return List.of();
         }
         var grouped = actionable.stream().collect(Collectors.groupingBy(Ticket::getReservation));
+        grouped.forEach((reservation, reservationTickets) -> paymentReviewService.assertCanConfirm(reservation));
         grouped.forEach((reservation, reservationTickets) -> {
             Set<Seat> seats = reservationTickets.stream()
                     .map(Ticket::getSeat)
@@ -231,7 +291,17 @@ public class ReservationService {
         });
 
         ticketService.confirmTickets(actionable);
-        grouped.keySet().forEach(reservation -> recalculateReservationStatus(reservation, operator, false));
+        grouped.forEach((reservation, reservationTickets) -> {
+            recalculateReservationStatus(reservation, operator, false);
+            actionLogService.record(
+                    operator,
+                    ActionKind.ORDER_CONFIRM,
+                    reservation.getConcert(),
+                    "reservation",
+                    reservation.getId().toString(),
+                    "Подтвержден заказ" + buyerSuffix(reservation) + ", билетов: " + reservationTickets.size()
+            );
+        });
         return actionable;
     }
 
@@ -285,7 +355,18 @@ public class ReservationService {
         });
 
         ticketService.cancelTickets(actionable);
-        grouped.keySet().forEach(reservation -> recalculateReservationStatus(reservation, operator, false));
+        grouped.forEach((reservation, reservationTickets) -> {
+            recalculateReservationStatus(reservation, operator, false);
+            String reasonText = StringUtils.hasText(reason) ? ", причина: " + reason.trim() : "";
+            actionLogService.record(
+                    operator,
+                    ActionKind.REFUND,
+                    reservation.getConcert(),
+                    "reservation",
+                    reservation.getId().toString(),
+                    "Возврат" + buyerSuffix(reservation) + ", билетов: " + reservationTickets.size() + reasonText
+            );
+        });
         
         // Отправляем email-уведомления о возврате для каждой резервации
         grouped.forEach((reservation, reservationTickets) -> {
@@ -335,7 +416,15 @@ public class ReservationService {
         List<SeatDto> seats = reservation.getSeats().stream()
                 .map(seat -> seatMapper.toDto(seat, null))
                 .toList();
-        return new ReservationResponse(reservation.getId(), reservation.getStatus(), reservation.getExpiresAt(), seats);
+        return new ReservationResponse(
+                reservation.getId(),
+                reservation.getStatus(),
+                reservation.getExpiresAt(),
+                seats,
+                reservation.getPaymentStatus() == null ? "AWAITING" : reservation.getPaymentStatus().name(),
+                reservation.getPaymentAmountCents(),
+                "/pay/" + reservation.getId()
+        );
     }
 
     private ReservationResponse reuseExistingHold(CreateReservationRequest request, Set<Long> seatIds) {
@@ -425,6 +514,13 @@ public class ReservationService {
         }
     }
 
+    private String buyerSuffix(Reservation reservation) {
+        if (reservation == null || !StringUtils.hasText(reservation.getBuyerName())) {
+            return "";
+        }
+        return " покупателя " + reservation.getBuyerName().trim();
+    }
+
     private void recalculateReservationStatus(Reservation reservation, String operator, boolean expired) {
         List<Ticket> allTickets = ticketRepository.findAllByReservationId(reservation.getId());
         boolean hasReserved = allTickets.stream().anyMatch(ticket -> ticket.getStatus() == TicketStatus.RESERVED);
@@ -447,13 +543,14 @@ public class ReservationService {
             newStatus = expired ? ReservationStatus.EXPIRED : ReservationStatus.CANCELLED;
         }
 
-        if (newStatus != reservation.getStatus()) {
+        boolean statusChanged = newStatus != reservation.getStatus();
+        if (statusChanged) {
             // Если новый статус требует PARTIALLY_CONFIRMED или PARTIALLY_CANCELLED,
             // убеждаемся, что ограничение в базе данных позволяет эти значения
             if (newStatus == ReservationStatus.PARTIALLY_CONFIRMED || newStatus == ReservationStatus.PARTIALLY_CANCELLED) {
                 ensureReservationStatusConstraint();
             }
-            
+
             reservation.setStatus(newStatus);
             if (newStatus == ReservationStatus.CONFIRMED
                     || newStatus == ReservationStatus.CANCELLED
@@ -463,11 +560,27 @@ public class ReservationService {
             if (StringUtils.hasText(operator)) {
                 reservation.setCreatedBy(operator);
             }
-            reservationRepository.save(reservation);
-            telegramService.notifyReservationStatus(reservation);
-        } else {
-            reservationRepository.save(reservation);
         }
+        paymentService.sync(reservation);
+        reservationRepository.save(reservation);
+        if (statusChanged) {
+            telegramService.notifyReservationStatus(reservation);
+        }
+    }
+
+    private void snapshotPayoutCard(Reservation reservation, Organizer organizer) {
+        if (organizer == null) {
+            return;
+        }
+        if (organizer.isTipsLinkEnabled() && organizer.getTipsLink() != null) {
+            reservation.setTipsLink(organizer.getTipsLink());
+        }
+        if (!organizer.isPayoutCardEnabled() || organizer.getPayoutCardNumber() == null || organizer.getPayoutCardHolder() == null) {
+            return;
+        }
+        reservation.setPayoutCardHolder(organizer.getPayoutCardHolder());
+        reservation.setPayoutCardBank(organizer.getPayoutCardBank());
+        reservation.setPayoutCardNumber(organizer.getPayoutCardNumber());
     }
 }
 

@@ -34,6 +34,10 @@ public class Seat {
     @JoinColumn(name = "concert_id")
     private Concert concert;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "session_id")
+    private ConcertSession session;
+
     @Column(name = "table_number")
     private int tableNumber;
 
@@ -52,5 +56,11 @@ public class Seat {
 
     @Column(name = "blocked_reason")
     private String blockedReason;
+
+    @Column(name = "zone_name", length = 100)
+    private String zoneName;
+
+    @Column(name = "display_row_number")
+    private Integer displayRowNumber;
 }
 

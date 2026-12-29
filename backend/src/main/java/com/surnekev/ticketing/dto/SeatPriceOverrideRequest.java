@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 
 public record SeatPriceOverrideRequest(
         Long concertId,
+        Long sessionId,
         Integer tableNumber,
         Integer chairNumber,
         Integer priceCents,

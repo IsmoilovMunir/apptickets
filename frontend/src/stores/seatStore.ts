@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia';
 import type { ReservationResponse, Seat, SeatStatusEvent } from '../types';
-import { fetchSeats } from '../services/api';
+import { fetchConcertPriceColors, fetchSeats } from '../services/api';
 import { connectSeatChannel } from '../services/socket';
+import { buildPriceColorMap, readLocalPriceColors, type PriceColorMap } from '../utils/seatColors';
+import { useSelectionHoldStore } from './selectionHoldStore';
 
 export const useSeatStore = defineStore('seats', {
   state: () => ({
@@ -9,15 +11,20 @@ export const useSeatStore = defineStore('seats', {
     selected: new Set<number>(),
     seatClient: null as ReturnType<typeof connectSeatChannel> | null,
     concertId: 1,
+    sessionId: null as number | null,
     realtimeEnabled: false,
     holdExpires: {} as Record<number, number>,
     now: Date.now(),
     ticker: null as ReturnType<typeof setInterval> | null,
     priceFilter: null as number | null,
     danceFloorQuantity: 0,
-    danceFloorPrice: 0
+    danceFloorPrice: 0,
+    priceColorOverrides: {} as PriceColorMap
   }),
   getters: {
+    priceColorMap(state): PriceColorMap {
+      return buildPriceColorMap(state.seats, state.priceColorOverrides);
+    },
     selectedSeats(state) {
       return state.seats.filter((seat) => state.selected.has(seat.id));
     },
@@ -50,23 +57,38 @@ export const useSeatStore = defineStore('seats', {
     }
   },
   actions: {
-    async init(concertId: number) {
+    async init(concertId: number, sessionId?: number | null) {
       this.concertId = concertId;
+      this.sessionId = sessionId || null;
       await this.loadSeats();
       this.bindRealtime();
     },
     async loadSeats() {
-      this.seats = await fetchSeats(this.concertId);
+      this.seats = await fetchSeats(this.concertId, this.sessionId);
       this.seats.forEach((seat) => {
         if (seat.status === 'HELD' && seat.holdExpiresAt) {
           this.holdExpires[seat.id] = new Date(seat.holdExpiresAt).getTime();
           this.ensureTicker();
         }
       });
+      await this.loadPriceColors();
+    },
+    async loadPriceColors() {
+      const local = readLocalPriceColors(this.concertId);
+      try {
+        const remote = await fetchConcertPriceColors(this.concertId);
+        const next: PriceColorMap = { ...local };
+        remote.forEach((item) => {
+          next[item.priceCents] = item.colorHex;
+        });
+        this.priceColorOverrides = next;
+      } catch {
+        this.priceColorOverrides = local;
+      }
     },
     toggleSeat(seatId: number) {
       const seat = this.seats.find((s) => s.id === seatId);
-      if (!seat || seat.status !== 'AVAILABLE') {
+      if (!seat || (seat.status !== 'AVAILABLE' && !this.selected.has(seatId))) {
         return;
       }
       if (this.selected.has(seatId)) {
@@ -110,7 +132,9 @@ export const useSeatStore = defineStore('seats', {
       const seat = this.seats.find((s) => s.id === event.seatId);
       if (!seat) return;
       seat.status = event.newStatus;
-      if (event.newStatus !== 'AVAILABLE') {
+      const holdStore = useSelectionHoldStore();
+      const ownHold = holdStore.heldSeatIds.has(event.seatId) || (holdStore.syncing && this.selected.has(event.seatId));
+      if (event.newStatus !== 'AVAILABLE' && !(ownHold && event.newStatus === 'HELD')) {
         this.selected.delete(event.seatId);
       }
       if (event.newStatus === 'HELD' && event.expiresAt) {

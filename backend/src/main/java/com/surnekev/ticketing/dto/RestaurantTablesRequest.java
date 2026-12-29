@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
  */
 public record RestaurantTablesRequest(
         @NotNull Long concertId,
+        Long sessionId,
         @NotNull Long categoryId,
         @NotNull @Min(1) @Max(300) Integer tablesCount,
         @NotNull @Min(1) @Max(30) Integer chairsPerTable

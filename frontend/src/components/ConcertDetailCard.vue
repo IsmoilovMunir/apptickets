@@ -25,6 +25,22 @@
           <h1 class="event-hero__title">{{ concert.title }}</h1>
         </div>
 
+        <div v-if="sessions.length > 1" class="event-sessions">
+          <span>Сеанс</span>
+          <div class="event-sessions__list">
+            <button
+              v-for="session in sessions"
+              :key="session.id || session.startsAt"
+              type="button"
+              class="event-sessions__item"
+              :class="{ 'is-active': session.id === selectedSessionId }"
+              @click="$emit('selectSession', session.id)"
+            >
+              {{ sessionChip(session) }}
+            </button>
+          </div>
+        </div>
+
         <div class="event-facts">
           <div class="event-fact">
             <i class="bi bi-calendar3"></i>
@@ -57,8 +73,8 @@
             <span>Стоимость</span>
             <strong>от {{ formattedPrice }}</strong>
           </div>
-          <button class="event-buy__btn" type="button" @click="$emit('buy')">
-            {{ concert.simpleMode ? 'Купить билеты' : 'Выбрать места' }}
+          <button class="event-buy__btn" type="button" :disabled="selectedSession && !selectedSession.salesOpen" @click="$emit('buy')">
+            {{ selectedSession && !selectedSession.salesOpen ? 'Продажа закрыта' : concert.simpleMode ? 'Купить билеты' : 'Выбрать места' }}
           </button>
         </div>
 
@@ -94,29 +110,37 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Concert } from '../types';
+import type { Concert, ConcertSession } from '../types';
 import fallbackPoster from '@/assets/post.png';
 import YandexMap from './YandexMap.vue';
 
 const props = withDefaults(
   defineProps<{
     concert: Concert;
+    sessions?: ConcertSession[];
+    selectedSessionId?: number | null;
     asModal?: boolean;
     hideMap?: boolean;
   }>(),
-  { asModal: false, hideMap: false }
+  { sessions: () => [], selectedSessionId: null, asModal: false, hideMap: false }
 );
 
 defineEmits<{
   close: [];
   buy: [];
+  selectSession: [sessionId: number];
 }>();
 
 const posterImage = computed(() => props.concert.posterUrl || fallbackPoster);
 
+const selectedSession = computed(() =>
+  props.sessions.find((session) => session.id === props.selectedSessionId) || props.sessions[0] || null
+);
+
 const moscowDate = computed(() => {
-  if (!props.concert.concertDate) return null;
-  const date = new Date(props.concert.concertDate);
+  const value = selectedSession.value?.startsAt || props.concert.concertDate;
+  if (!value) return null;
+  const date = new Date(value);
   return isNaN(date.getTime()) ? null : date;
 });
 
@@ -140,13 +164,25 @@ const weekdayLabel = computed(() => {
   });
 });
 
-const timeLabel = computed(() => formatClock(props.concert.concertDate));
+const timeLabel = computed(() => formatClock(selectedSession.value?.startsAt || props.concert.concertDate));
 
 const guestLabel = computed(() => {
-  const guest = formatClock(props.concert.guestStartTime);
+  const guest = formatClock(selectedSession.value?.guestStartTime || props.concert.guestStartTime);
   if (!guest || guest === timeLabel.value) return '';
   return guest;
 });
+
+const sessionChip = (session: ConcertSession) => {
+  const date = new Date(session.startsAt);
+  if (Number.isNaN(date.getTime())) return 'Сеанс';
+  return date.toLocaleString('ru-RU', {
+    timeZone: 'Europe/Moscow',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+};
 
 function formatClock(value?: string | null) {
   if (!value) return '';
@@ -323,6 +359,40 @@ const hasCoordinates = computed(() => {
   background: #fff;
   color: #111;
   border: 1px solid #e4e4e4;
+}
+
+.event-sessions {
+  padding: 18px 20px 0;
+}
+
+.event-sessions span {
+  display: block;
+  margin-bottom: 8px;
+  color: #6d716a;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.event-sessions__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.event-sessions__item {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #dedfd9;
+  border-radius: 12px;
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.event-sessions__item.is-active {
+  border-color: #141414;
+  background: #141414;
+  color: #dbff06;
 }
 
 .event-facts {

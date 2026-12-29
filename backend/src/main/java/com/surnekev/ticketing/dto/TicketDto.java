@@ -14,7 +14,17 @@ public record TicketDto(
         String buyerPhone,
         String qrCodeUrl,
         Instant issuedAt,
-        Instant checkedInAt
+        Instant checkedInAt,
+        Long concertId,
+        String concertTitle,
+        String buyerEmail,
+        String paymentStatus,
+        String paymentMethod,
+        Integer paymentAmountCents,
+        Instant paidAt,
+        boolean receiptSubmitted,
+        boolean bankMatched,
+        boolean confirmAllowed
 ) {
 }
 
