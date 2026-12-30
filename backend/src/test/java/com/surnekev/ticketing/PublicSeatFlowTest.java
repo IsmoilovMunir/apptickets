@@ -1,11 +1,16 @@
 package com.surnekev.ticketing;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.surnekev.ticketing.domain.Concert;
 import com.surnekev.ticketing.domain.ConcertSession;
+import com.surnekev.ticketing.domain.Seat;
+import com.surnekev.ticketing.domain.SeatCategory;
 import com.surnekev.ticketing.domain.SeatStatus;
 import com.surnekev.ticketing.dto.SeatStatusChangeEvent;
 import com.surnekev.ticketing.repository.ConcertRepository;
 import com.surnekev.ticketing.repository.ConcertSessionRepository;
+import com.surnekev.ticketing.repository.SeatCategoryRepository;
+import com.surnekev.ticketing.repository.SeatRepository;
 import com.surnekev.ticketing.service.ConcertSessionService;
 import com.surnekev.ticketing.websocket.SeatEventPublisher;
 import org.junit.jupiter.api.Test;
@@ -14,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -34,6 +40,7 @@ import javax.sql.DataSource;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -84,6 +91,12 @@ class PublicSeatFlowTest {
     SeatEventPublisher seatEventPublisher;
     @Autowired
     DataSource dataSource;
+    @Autowired
+    SeatRepository seatRepository;
+    @Autowired
+    SeatCategoryRepository categoryRepository;
+    @Autowired
+    StringRedisTemplate redis;
 
     @Test
     void draftSellsAfterPublishing() {
@@ -146,6 +159,76 @@ class PublicSeatFlowTest {
             session.disconnect();
             client.stop();
         }
+    }
+
+    @Test
+    void failedCheckoutLeavesSeatFreeForNextBuyer() {
+        Concert concert = concertWithOneSeat();
+        ResponseEntity<String> failed = reserve(concert, "+79990000001", "first@example.com", "NO-SUCH-CODE");
+        assertThat(failed.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(redis.hasKey("seat:" + seatOf(concert).getId())).isFalse();
+
+        assertThat(reserve(concert, "+79990000002", "second@example.com", null).getStatusCode().is2xxSuccessful()).isTrue();
+    }
+
+    @Test
+    void staleLockDoesNotBlockFreeSeat() {
+        Concert concert = concertWithOneSeat();
+        redis.opsForValue().set("seat:" + seatOf(concert).getId(), UUID.randomUUID().toString());
+
+        assertThat(reserve(concert, "+79990000003", "third@example.com", null).getStatusCode().is2xxSuccessful()).isTrue();
+    }
+
+    @Test
+    void repeatedSubmitReturnsSameReservationAndOthersAreRejected() throws Exception {
+        Concert concert = concertWithOneSeat();
+        ResponseEntity<String> first = reserve(concert, "+79990000004", "fourth@example.com", null);
+        ResponseEntity<String> repeated = reserve(concert, "+79990000004", "fourth@example.com", null);
+        ResponseEntity<String> stranger = reserve(concert, "+79990000005", "fourth@example.com", null);
+
+        assertThat(repeated.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(reservationId(repeated)).isEqualTo(reservationId(first));
+        assertThat(stranger.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(stranger.getBody()).contains("Эти места уже заняты");
+    }
+
+    private Concert concertWithOneSeat() {
+        Concert concert = draft();
+        publish(concert);
+        ConcertSession session = concertSessionService.createDefault(concert);
+        SeatCategory category = categoryRepository.save(SeatCategory.builder()
+                .name("Тест " + UUID.randomUUID())
+                .priceCents(100_000)
+                .colorHex("#112233")
+                .build());
+        seatRepository.save(Seat.builder()
+                .concert(concert)
+                .session(session)
+                .tableNumber(1)
+                .chairNumber(1)
+                .category(category)
+                .status(SeatStatus.AVAILABLE)
+                .build());
+        return concert;
+    }
+
+    private Seat seatOf(Concert concert) {
+        return seatRepository.findAllByConcertId(concert.getId()).get(0);
+    }
+
+    private ResponseEntity<String> reserve(Concert concert, String phone, String email, String promoCode) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("concertId", concert.getId());
+        body.put("seatIds", List.of(seatOf(concert).getId()));
+        body.put("buyerName", "Тест");
+        body.put("buyerPhone", phone);
+        body.put("buyerEmail", email);
+        body.put("promoCode", promoCode);
+        return http.postForEntity("/api/reservations", body, String.class);
+    }
+
+    private String reservationId(ResponseEntity<String> response) throws Exception {
+        return new ObjectMapper().readTree(response.getBody()).get("reservationId").asText();
     }
 
     private Concert draft() {

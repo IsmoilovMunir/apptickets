@@ -5,10 +5,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -18,6 +20,10 @@ import java.util.stream.Collectors;
 @ConditionalOnProperty(name = "spring.data.redis.enabled", havingValue = "true", matchIfMissing = true)
 @Slf4j
 public class SeatHoldService implements SeatHoldServiceInterface {
+
+    private static final RedisScript<Long> DELETE_IF_OWNED = RedisScript.of(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -59,6 +65,11 @@ public class SeatHoldService implements SeatHoldServiceInterface {
     public void release(Set<Long> seatIds) {
         Set<String> keys = seatIds.stream().map(this::key).collect(Collectors.toSet());
         redisTemplate.delete(keys);
+    }
+
+    /** Снимает только ключи этой заявки: место мог уже занять следующий покупатель. */
+    public void releaseOwned(Set<Long> seatIds, String reservationId) {
+        seatIds.forEach(seatId -> redisTemplate.execute(DELETE_IF_OWNED, List.of(key(seatId)), reservationId));
     }
 
     @Override

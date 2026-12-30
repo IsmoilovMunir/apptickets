@@ -28,12 +28,15 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -60,6 +63,8 @@ public class ReservationService {
     private final ConcertSessionService concertSessionService;
     private final ActionLogService actionLogService;
     private final PromoCodeService promoCodeService;
+
+    private static final String SEATS_TAKEN = "Эти места уже заняты. Обновите страницу и выберите другие.";
 
     @Value("${seatmap.hold-ttl-seconds:86400}")
     private long holdTtlSeconds;
@@ -156,20 +161,20 @@ public class ReservationService {
         }
 
         if (seats.stream().anyMatch(seat -> seat.getStatus() == SeatStatus.SOLD || seat.getStatus() == SeatStatus.BLOCKED)) {
-            throw new IllegalStateException("Seat already sold or blocked");
+            throw new IllegalStateException(SEATS_TAKEN);
         }
 
         if (seats.stream().anyMatch(seat -> seat.getStatus() == SeatStatus.HELD && !ownHeldSeatIds.contains(seat.getId()))) {
-            throw new IllegalStateException("Seats already held");
+            // Покупатель мог повторить отправку, не дождавшись ответа: возвращаем его же заявку.
+            return findOwnReservation(request, seatIds)
+                    .map(this::toResponse)
+                    .orElseThrow(() -> new IllegalStateException(SEATS_TAKEN));
         }
 
         selectionHoldService.consumeForReservation(concert.getId(), seatIds, request.holdToken());
 
         UUID reservationId = UUID.randomUUID();
-        boolean locked = seatHoldService.acquire(seatIds, reservationId.toString());
-        if (!locked) {
-            return reuseExistingHold(request, seatIds);
-        }
+        lockSeats(seatIds, reservationId.toString());
 
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(holdTtlSeconds);
@@ -424,15 +429,33 @@ public class ReservationService {
         );
     }
 
-    private ReservationResponse reuseExistingHold(CreateReservationRequest request, Set<Long> seatIds) {
-        Long sampleSeatId = seatIds.iterator().next();
-        return seatHoldService.currentReservationForSeat(sampleSeatId)
-                .flatMap(reservationRepository::findById)
-                .filter(res -> res.getStatus() == ReservationStatus.HELD)
+    /**
+     * Занятость мест определяет база, и к этому моменту она проверена под блокировкой мероприятия.
+     * Поэтому найденный в Redis ключ остался от незавершённого оформления, и его можно заменить.
+     */
+    private void lockSeats(Set<Long> seatIds, String reservationId) {
+        if (!seatHoldService.acquire(seatIds, reservationId)) {
+            log.warn("Replacing stale seat locks for seats {}", seatIds);
+            seatHoldService.release(seatIds);
+            if (!seatHoldService.acquire(seatIds, reservationId)) {
+                throw new IllegalStateException(SEATS_TAKEN);
+            }
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    seatHoldService.releaseOwned(seatIds, reservationId);
+                }
+            }
+        });
+    }
+
+    private Optional<Reservation> findOwnReservation(CreateReservationRequest request, Set<Long> seatIds) {
+        return reservationRepository.findBySeatIdAndStatus(seatIds.iterator().next(), ReservationStatus.HELD).stream()
                 .filter(res -> seatIdsMatch(res, seatIds))
                 .filter(res -> buyersMatch(res, request))
-                .map(res -> refreshExistingHold(res))
-                .orElseThrow(() -> new IllegalStateException("Seats already held"));
+                .findFirst();
     }
 
     private boolean seatIdsMatch(Reservation reservation, Set<Long> seatIds) {
@@ -446,7 +469,7 @@ public class ReservationService {
         String existingPhone = RussianPhone.normalize(reservation.getBuyerPhone());
         String incomingPhone = RussianPhone.normalize(request.buyerPhone());
         boolean samePhone = existingPhone != null && existingPhone.equals(incomingPhone);
-        return samePhone || equalsIgnoreBlank(reservation.getBuyerEmail(), request.buyerEmail());
+        return samePhone && equalsIgnoreBlank(reservation.getBuyerEmail(), request.buyerEmail());
     }
 
     private boolean equalsIgnoreBlank(String existing, String incoming) {
@@ -460,17 +483,6 @@ public class ReservationService {
             return null;
         }
         return value.trim();
-    }
-
-    private ReservationResponse refreshExistingHold(Reservation reservation) {
-        Instant newExpiry = Instant.now().plusSeconds(holdTtlSeconds);
-        reservation.setExpiresAt(newExpiry);
-        reservationRepository.save(reservation);
-        Set<Long> ids = reservation.getSeats().stream()
-                .map(Seat::getId)
-                .collect(Collectors.toSet());
-        seatHoldService.refresh(ids);
-        return toResponse(reservation);
     }
 
     private List<Ticket> loadTickets(List<UUID> ticketIds) {

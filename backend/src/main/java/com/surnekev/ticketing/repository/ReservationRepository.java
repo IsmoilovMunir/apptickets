@@ -39,5 +39,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "DELETE FROM reservations WHERE concert_id = :concertId", nativeQuery = true)
     int deleteByConcertId(@Param("concertId") Long concertId);
-}
 
+    @Query("select r from Reservation r join r.seats s where s.id = :seatId and r.status = :status")
+    List<Reservation> findBySeatIdAndStatus(@Param("seatId") Long seatId, @Param("status") ReservationStatus status);
+}

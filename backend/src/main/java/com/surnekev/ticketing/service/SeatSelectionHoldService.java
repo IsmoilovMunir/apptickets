@@ -231,7 +231,7 @@ public class SeatSelectionHoldService {
             if (!hold.getConcertId().equals(concertId)) continue;
             boolean owned = token != null && token.equals(hold.getHoldToken());
             if (!owned && hold.getExpiresAt().isAfter(now)) {
-                throw new IllegalStateException("Seats already held");
+                throw new IllegalStateException("Эти места уже заняты. Обновите страницу и выберите другие.");
             }
         }
         holdRepository.deleteAll(holds);
