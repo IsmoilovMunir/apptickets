@@ -44,7 +44,7 @@ public class AdminLoginService {
     private final SecureRandom secureRandom = new SecureRandom();
 
     public LoginChallengeResponse startChallenge(String username) {
-        AdminUser user = adminUserRepository.findWithOrganizerByUsername(username)
+        AdminUser user = adminUserRepository.findWithOrganizerByUsername(username == null ? "" : username.trim())
                 .orElseThrow(() -> new BadCredentialsException("User not found"));
         String challengeId = UUID.randomUUID().toString();
         Challenge challenge = new Challenge();

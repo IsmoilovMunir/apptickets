@@ -38,8 +38,8 @@ public class AuthController {
     public ResponseEntity<LoginChallengeResponse> login(@RequestBody @Valid AuthRequest request,
                                                         HttpServletRequest httpRequest) {
         try {
-            authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(request.username(), request.password()));
+            var authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.username().trim(), request.password()));
 
             try {
                 String clientIp = getClientIp(httpRequest);
@@ -49,11 +49,11 @@ public class AuthController {
                 log.warn("Redis unavailable for clearing rate limit: {}", e.getMessage());
             }
 
-            LoginChallengeResponse challenge = adminLoginService.startChallenge(request.username());
-            log.info("Login challenge started for user: {}", request.username());
+            LoginChallengeResponse challenge = adminLoginService.startChallenge(authentication.getName());
+            log.info("Login challenge started for user: {}", authentication.getName());
             return ResponseEntity.ok(challenge);
         } catch (BadCredentialsException e) {
-            log.warn("Failed login attempt for user: {} from IP: {}", request.username(), getClientIp(httpRequest));
+            log.warn("Failed login attempt for user: {} from IP: {}", request.username().trim(), getClientIp(httpRequest));
             throw e;
         }
     }

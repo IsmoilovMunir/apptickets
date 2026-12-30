@@ -143,6 +143,9 @@ public class PaymentReceiptService {
         if (reservation.getExpiresAt() != null && reservation.getExpiresAt().isBefore(Instant.now())) {
             throw new IllegalArgumentException("Срок брони истёк");
         }
+        if (!paymentService.receiptUploadAllowed(reservation)) {
+            throw new IllegalArgumentException("Чек можно загрузить, когда доступна оплата на карту или через tips.tips");
+        }
     }
 
     private void extendHold(Reservation reservation) {

@@ -44,6 +44,26 @@ class PaymentAccessTest {
     }
 
     @Test
+    void receiptUploadNeedsCardOrTipsAccess() {
+        Organizer organizer = Organizer.builder()
+                .payoutCardHolder("Иван Иванов")
+                .payoutCardNumber("4111111111111111")
+                .tipsLink("https://tips.tips/abc")
+                .build();
+        Concert concert = new Concert();
+        concert.setOrganizer(organizer);
+        Reservation reservation = Reservation.builder()
+                .concert(concert)
+                .paymentStatus(com.surnekev.ticketing.domain.PaymentStatus.AWAITING)
+                .build();
+
+        assertThat(PaymentService.tipsLinkOf(reservation)).isNull();
+        organizer.setPayoutCardEnabled(true);
+        organizer.setTipsLinkEnabled(true);
+        assertThat(PaymentService.tipsLinkOf(reservation)).isEqualTo("https://tips.tips/abc");
+    }
+
+    @Test
     void acceptsOnlyTipsLinks() {
         assertThat(TipsLinks.normalize("  ")).isNull();
         assertThat(TipsLinks.normalize("tips.tips/abc123")).isEqualTo("https://tips.tips/abc123");

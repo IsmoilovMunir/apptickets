@@ -109,7 +109,7 @@ export const useAdminStore = defineStore('admin', {
       this.loading = true;
       this.error = null;
       try {
-        const response = await login({ username, password });
+        const response = await login({ username: username.trim(), password });
         if (response.accessToken) {
           this.setToken(response.accessToken);
           return { done: true as const };

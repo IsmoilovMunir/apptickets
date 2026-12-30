@@ -18,7 +18,7 @@ public class TelegramPollingService {
     private final TelegramService telegramService;
     private final TelegramUpdateHandler telegramUpdateHandler;
 
-    @Value("${telegram.polling:auto}")
+    @Value("${telegram.polling:false}")
     private String pollingMode;
 
     private volatile boolean running;

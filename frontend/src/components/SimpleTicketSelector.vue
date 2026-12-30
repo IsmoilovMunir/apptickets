@@ -3,9 +3,9 @@
     <div class="modal-panel simple-ticket-panel p-4">
       <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
-          <h2 class="h4 mb-1">{{ selectedCategory ? 'Оформление заказа' : 'Купить билеты' }}</h2>
+          <h2 class="h4 mb-1">{{ successMessage ? 'Заявка принята' : selectedCategory ? 'Оформление заказа' : 'Купить билеты' }}</h2>
           <p class="text-body-secondary mb-0">
-            {{ selectedCategory ? `${selectedCategory.name} — ${formatPrice(selectedCategory.priceCents)} за билет` : 'Выберите категорию билетов' }}
+            {{ successMessage ? 'С вами свяжется менеджер' : selectedCategory ? `${selectedCategory.name} — ${formatPrice(selectedCategory.priceCents)} за билет` : 'Выберите категорию билетов' }}
           </p>
         </div>
         <button class="btn btn-outline-secondary" @click="requestClose">
@@ -54,6 +54,15 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <div v-else-if="successMessage" class="simple-ticket-content simple-success">
+        <h3 class="h5 mb-2">Заявка принята</h3>
+        <p class="mb-2">С вами свяжется менеджер.</p>
+        <p v-if="successOrderNumber" class="mb-3">
+          Номер заказа: <strong>{{ successOrderNumber }}</strong>
+        </p>
+        <p class="text-body-secondary mb-0">Он напишет или позвонит по контактам из заявки. После подтверждения билеты придут на почту.</p>
       </div>
 
       <!-- Шаг 2: Выбор количества и оформление -->
@@ -164,7 +173,7 @@
           <i class="bi bi-exclamation-circle me-1"></i>{{ error }}
         </p>
         <p v-else class="text-body-secondary small mt-3 mb-0">
-          После заявки откроется страница оплаты. Дождитесь ответа менеджера: оплату сейчас подтверждают вручную.
+          После заявки с вами свяжется менеджер. Если у организатора включена оплата на карту или tips.tips, откроется страница оплаты.
         </p>
       </div>
     </div>
@@ -201,7 +210,8 @@ import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { SeatCategoryWithAvailability } from '../types';
 import { fetchConcertCategoriesWithAvailabilityBySlug, createReservation, previewPromoCode } from '../services/api';
-import { isEmbedCheckout, paymentPath } from '../utils/paymentPath';
+import { isEmbedCheckout, paymentPath, shouldOpenPaymentPage } from '../utils/paymentPath';
+import { publicOrderNumber } from '../utils/orderNumber';
 import ContactFields from './ContactFields.vue';
 import HoldCountdown from './HoldCountdown.vue';
 import { useSelectionHoldStore } from '../stores/selectionHoldStore';
@@ -231,6 +241,7 @@ const selectedQuantity = ref(1);
 const consentToProcessing = ref(false);
 const reservationLoading = ref(false);
 const successMessage = ref<string | null>(null);
+const successOrderNumber = ref<string | null>(null);
 const error = ref<string | null>(null);
 
 const contact = ref({
@@ -327,18 +338,14 @@ const submitReservation = async () => {
     selectionHoldStore.forgetAfterReservation(props.concertId);
 
     successMessage.value = 'ok';
-    await router.push(paymentPath(res.reservationId, embedCheckout.value));
-    
-    // Сброс формы после успеха
-    setTimeout(() => {
-      selectedCategory.value = null;
-      selectedQuantity.value = 1;
-      contact.value = { name: '', phone: '', email: '' };
-      consentToProcessing.value = false;
-      loadCategories(); // Обновляем доступность
-    }, 3000);
+    successOrderNumber.value = publicOrderNumber(res.reservationId);
+    if (await shouldOpenPaymentPage(res.reservationId)) {
+      await router.push(paymentPath(res.reservationId, embedCheckout.value));
+      return;
+    }
   } catch (e) {
-    error.value = 'Не удалось создать бронь';
+    const apiMessage = (e as { response?: { data?: { message?: string } } }).response?.data?.message;
+    error.value = apiMessage || 'Не удалось создать бронь';
   } finally {
     reservationLoading.value = false;
   }
@@ -461,6 +468,7 @@ watch(
       selectedQuantity.value = 1;
       consentToProcessing.value = false;
       successMessage.value = null;
+      successOrderNumber.value = null;
       error.value = null;
       await loadCategories();
       await restoreSimpleSelection();
@@ -493,10 +501,14 @@ watch(
   border-radius: 16px;
   max-width: 700px;
   width: 100%;
-  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
   overflow-y: auto;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
   margin: auto 0;
+}
+
+.simple-success {
+  padding: 8px 0 4px;
 }
 
 .category-card {
@@ -637,7 +649,7 @@ watch(
   }
   
   .simple-ticket-panel {
-    max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
     border-radius: 12px;
   }
   

@@ -12,7 +12,7 @@
           <form v-if="loginStep === 'credentials'" class="admin-login__form" @submit.prevent="handleLogin">
             <div>
               <label class="form-label" for="admin-login-username">Логин</label>
-              <input id="admin-login-username" v-model="username" class="form-control" required autocomplete="username" placeholder="Введите логин" />
+              <input id="admin-login-username" v-model="username" class="form-control" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Введите логин" />
             </div>
             <div>
               <label class="form-label" for="admin-login-password">Пароль</label>
@@ -2067,7 +2067,7 @@ const handleVerifyCode = async () => {
   loginBusy.value = true;
   loginError.value = '';
   try {
-    const result = await verifyLoginCode(loginChallenge.value.challengeId, loginCode.value.trim());
+    const result = await verifyLoginCode(loginChallenge.value.challengeId, String(loginCode.value ?? '').trim());
     adminStore.completeLogin(result.accessToken);
     resetLogin();
     await goAfterLogin();
@@ -3107,9 +3107,17 @@ watch(isAuthenticated, (val) => {
 }
 
 .admin-page--login {
-  min-height: calc(100vh - 90px);
+  min-height: calc(100dvh - 90px);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 576px) {
+  .admin-page--login {
+    align-items: center;
+  }
 }
 
 .admin-login {
@@ -3128,6 +3136,16 @@ watch(isAuthenticated, (val) => {
   border-radius: 24px;
   background: #fff;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 575.98px) {
+  .admin-login {
+    padding: 16px 12px 28px;
+  }
+
+  .admin-login__card {
+    padding: 28px 20px 24px;
+  }
 }
 
 .admin-login__accent {

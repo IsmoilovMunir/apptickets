@@ -63,7 +63,7 @@
     </div>
 
     <div v-if="checkoutStep !== 'map'" class="checkout-sheet-wrapper">
-      <div class="checkout-sheet-backdrop" @click="checkoutStep = 'map'"></div>
+      <div class="checkout-sheet-backdrop" @click="checkoutStep === 'done' ? requestClose() : (checkoutStep = 'map')"></div>
       <div class="checkout-sheet">
         <div class="checkout-sheet__top">
           <HoldCountdown />
@@ -119,6 +119,18 @@
           <div class="checkout-sheet__actions">
             <button type="button" class="checkout-sheet__back" @click="checkoutStep = 'map'">Назад</button>
             <button type="button" class="checkout-sheet__next" @click="checkoutStep = 'contacts'">Продолжить</button>
+          </div>
+        </template>
+
+        <template v-else-if="checkoutStep === 'done'">
+          <h3 class="checkout-sheet__title">Заявка принята</h3>
+          <p class="mb-2">С вами свяжется менеджер.</p>
+          <p v-if="successOrderNumber" class="mb-3">
+            Номер заказа: <strong>{{ successOrderNumber }}</strong>
+          </p>
+          <p class="text-body-secondary mb-3">Он напишет или позвонит по контактам из заявки. После подтверждения билеты придут на почту.</p>
+          <div class="checkout-sheet__actions">
+            <button type="button" class="checkout-sheet__next" @click="requestClose">Закрыть</button>
           </div>
         </template>
 
@@ -305,7 +317,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, watch, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { isEmbedCheckout, paymentPath } from '../utils/paymentPath';
+import { isEmbedCheckout, paymentPath, shouldOpenPaymentPage } from '../utils/paymentPath';
+import { publicOrderNumber } from '../utils/orderNumber';
 import { previewPromoCode } from '../services/api';
 import HallMap from './HallMap.vue';
 import { formatSeatPlace } from '../utils/seatLabel';
@@ -413,7 +426,8 @@ const syncSelectionHold = async () => {
   }
 };
 const consentToProcessing = ref(false);
-const checkoutStep = ref<'map' | 'confirm' | 'contacts'>('map');
+const checkoutStep = ref<'map' | 'confirm' | 'contacts' | 'done'>('map');
+const successOrderNumber = ref<string | null>(null);
 const promoOpen = ref(false);
 const showDanceFloorSelector = ref(false);
 const danceFloorAvailableSeats = ref(0);
@@ -484,7 +498,7 @@ watch(
 watch(
   () => ticketCount.value,
   (count) => {
-    if (count === 0) checkoutStep.value = 'map';
+    if (count === 0 && checkoutStep.value !== 'done') checkoutStep.value = 'map';
   }
 );
 
@@ -522,7 +536,12 @@ const submitReservation = async () => {
   await reservationStore.submitReservation(props.concertId, consentToProcessing.value);
   const reservationId = reservationStore.lastReservation?.reservationId;
   if (reservationStore.successMessage && reservationId) {
-    await router.push(paymentPath(reservationId, embedCheckout.value));
+    if (await shouldOpenPaymentPage(reservationId)) {
+      await router.push(paymentPath(reservationId, embedCheckout.value));
+      return;
+    }
+    successOrderNumber.value = publicOrderNumber(reservationId);
+    checkoutStep.value = 'done';
   }
 };
 

@@ -21,7 +21,7 @@
           <form v-if="loginStep === 'credentials'" class="gate-login__form" @submit.prevent="handleLogin">
             <label>
               Логин
-              <input v-model="username" required autocomplete="username" placeholder="Введите логин" />
+              <input v-model="username" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Введите логин" />
             </label>
             <label>
               Пароль
@@ -168,7 +168,7 @@ const handleVerifyCode = async () => {
   loginBusy.value = true;
   loginError.value = '';
   try {
-    const result = await verifyLoginCode(loginChallenge.value.challengeId, loginCode.value.trim());
+    const result = await verifyLoginCode(loginChallenge.value.challengeId, String(loginCode.value ?? '').trim());
     adminStore.completeLogin(result.accessToken);
     resetLogin();
   } catch (error) {

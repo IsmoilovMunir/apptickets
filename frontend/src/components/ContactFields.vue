@@ -13,6 +13,7 @@
         autocomplete="name"
         maxlength="255"
         required
+        @change="syncName"
       />
     </div>
     <div :class="compact ? 'mb-2' : 'mb-3'">
@@ -22,14 +23,15 @@
         class="form-control"
         :class="{ 'form-control-sm': compact, 'is-invalid': phoneInvalid }"
         type="tel"
-        inputmode="numeric"
+        inputmode="tel"
         autocomplete="tel"
         placeholder="+7 (900) 123-45-67"
         maxlength="18"
         required
         @focus="onPhoneFocus"
         @input="onPhoneInput"
-        @blur="phoneTouched = true"
+        @change="onPhoneInput"
+        @blur="onPhoneBlur"
       />
       <small v-if="phoneInvalid" class="text-danger">Номер: +7 и ещё 10 цифр, например +7 (900) 123-45-67</small>
       <small v-else class="text-body-secondary">Российский номер, не больше 10 цифр после +7</small>
@@ -42,9 +44,13 @@
         :class="{ 'form-control-sm': compact, 'is-invalid': emailInvalid }"
         type="email"
         autocomplete="email"
+        autocapitalize="none"
+        autocorrect="off"
+        spellcheck="false"
         placeholder="name@mail.ru"
         maxlength="255"
         required
+        @change="syncEmail"
         @blur="emailTouched = true"
       />
       <small v-if="emailInvalid" class="text-danger">Почта в формате name@mail.ru</small>
@@ -81,5 +87,18 @@ const onPhoneInput = (event: Event) => {
   const formatted = formatRussianPhone(target.value);
   phone.value = formatted;
   target.value = formatted;
+};
+
+const onPhoneBlur = (event: Event) => {
+  onPhoneInput(event);
+  phoneTouched.value = true;
+};
+
+const syncName = (event: Event) => {
+  name.value = (event.target as HTMLInputElement).value;
+};
+
+const syncEmail = (event: Event) => {
+  email.value = (event.target as HTMLInputElement).value;
 };
 </script>

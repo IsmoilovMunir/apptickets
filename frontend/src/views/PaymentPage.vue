@@ -337,6 +337,7 @@ const canUploadReceipt = computed(() =>
   !!payment.value
   && payment.value.paymentStatus === 'AWAITING'
   && !payment.value.onlineAvailable
+  && (hasCard.value || hasTips.value)
   && payment.value.receiptUploadAvailable !== false
 );
 

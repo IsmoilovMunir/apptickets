@@ -174,7 +174,7 @@ public class PaymentService {
                 cardPaymentAvailable ? card.holder() : null,
                 cardPaymentAvailable ? card.bank() : null,
                 cardPaymentAvailable ? CardNumbers.format(card.number()) : null,
-                reservation.getPaymentStatus() == PaymentStatus.AWAITING && !onlineAvailable(),
+                manualAwaiting && (cardPaymentAvailable || tipsLink != null),
                 PaymentReceiptService.receiptAccepted(reservation),
                 reservation.getPaymentReceiptUploadedAt(),
                 reservation.getBankMatchedAt() != null,
@@ -194,6 +194,13 @@ public class PaymentService {
 
     public int amountCents(Reservation reservation) {
         return amount(reservation);
+    }
+
+    public boolean receiptUploadAllowed(Reservation reservation) {
+        if (reservation.getPaymentStatus() != PaymentStatus.AWAITING || onlineAvailable()) {
+            return false;
+        }
+        return cardOf(reservation).configured() || tipsLinkOf(reservation) != null;
     }
 
     @Transactional(readOnly = true)

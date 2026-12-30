@@ -31,10 +31,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
                                     @NonNull HttpServletResponse response, 
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
         
-        // Применяем rate limiting к логину и проверке кода
+        // Лимит только на ввод пароля. Код из Telegram проверяется отдельно,
+        // иначе несколько человек с одного мобильного IP быстро получают 429.
         String uri = request.getRequestURI();
-        boolean limited = "POST".equals(request.getMethod())
-                && ("/api/auth/login".equals(uri) || "/api/auth/login/verify".equals(uri));
+        boolean limited = "POST".equals(request.getMethod()) && "/api/auth/login".equals(uri);
         if (limited) {
             try {
                 String clientIp = getClientIp(request);
