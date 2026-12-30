@@ -380,12 +380,6 @@ export interface SeatStatusEvent {
   expiresAt?: string | null;
 }
 
-export interface ReservationCreatedEvent {
-  reservationId: string;
-  seatIds: number[];
-  expiresAt: string;
-}
-
 export type AdminRole = 'ADMIN' | 'MANAGER' | 'CHECKIN' | 'ORGANIZER';
 
 export interface OrganizerEvent {

@@ -79,6 +79,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login/verify", "/api/auth/login/resend").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/login/challenge/*").permitAll()
                         .requestMatchers("/api/telegram/webhook").permitAll()
+                        .requestMatchers("/ws-seat-status", "/ws-seat-status/**").permitAll()
                         // Публичный доступ к загруженным файлам (схемы, афиши)
                         .requestMatchers("/uploads/**").permitAll();
                         if (swaggerEnabled) {

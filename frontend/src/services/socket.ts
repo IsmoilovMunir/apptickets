@@ -1,9 +1,8 @@
 import { Client } from '@stomp/stompjs';
-import type { ReservationCreatedEvent, SeatStatusEvent } from '../types';
+import type { SeatStatusEvent } from '../types';
 
 export type SeatEventHandlers = {
   onSeatStatus: (event: SeatStatusEvent) => void;
-  onReservation: (event: ReservationCreatedEvent) => void;
 };
 
 export const connectSeatChannel = (concertId: number, handlers: SeatEventHandlers) => {
@@ -44,9 +43,6 @@ export const connectSeatChannel = (concertId: number, handlers: SeatEventHandler
   client.onConnect = () => {
     client.subscribe(`/topic/concert/${concertId}/seat-status`, (message) => {
       handlers.onSeatStatus(JSON.parse(message.body));
-    });
-    client.subscribe(`/topic/concert/${concertId}/reservations`, (message) => {
-      handlers.onReservation(JSON.parse(message.body));
     });
   };
 

@@ -190,7 +190,8 @@ public class ConcertSessionService {
                     .startsAt(startsAt)
                     .eventStartTime(concert.getEventStartTime())
                     .guestStartTime(concert.getGuestStartTime())
-                    .published(concert.isPublished())
+                    // Черновик скрывает само мероприятие; скрытый сеанс остался бы закрытым и после публикации.
+                    .published(true)
                     .salesOpen(true)
                     .createdAt(Instant.now())
                     .build());

@@ -12,7 +12,6 @@ import com.surnekev.ticketing.domain.TicketStatus;
 import com.surnekev.ticketing.dto.CancelReservationRequest;
 import com.surnekev.ticketing.dto.CategoryQuantityRequest;
 import com.surnekev.ticketing.dto.CreateReservationRequest;
-import com.surnekev.ticketing.dto.ReservationCreatedEvent;
 import com.surnekev.ticketing.dto.ReservationResponse;
 import com.surnekev.ticketing.dto.SeatDto;
 import com.surnekev.ticketing.dto.SeatStatusChangeEvent;
@@ -207,8 +206,6 @@ public class ReservationService {
         paymentService.init(saved);
 
         publishSeatEvents(concert.getId(), seats, previousStatuses, SeatStatus.HELD, expiresAt);
-        seatEventPublisher.publishReservation(concert.getId(), new ReservationCreatedEvent(saved.getId(),
-                seatIds.stream().toList(), expiresAt));
 
         telegramService.notifyReservationHold(saved);
         return toResponse(saved);

@@ -148,8 +148,7 @@ export const useSeatStore = defineStore('seats', {
       if (this.realtimeEnabled) return;
       this.realtimeEnabled = true;
       this.seatClient = connectSeatChannel(this.concertId, {
-        onSeatStatus: (event) => this.applySeatEvent(event),
-        onReservation: () => undefined
+        onSeatStatus: (event) => this.applySeatEvent(event)
       });
     },
     ensureTicker() {
