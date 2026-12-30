@@ -149,9 +149,10 @@ const openEdit = (venue: Venue) => {
   showForm.value = true;
 };
 
-const numberOrNull = (value: string) => {
-  if (!value.trim()) return null;
-  const parsed = Number(value);
+const numberOrNull = (value: string | number) => {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  const parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : null;
 };
 
